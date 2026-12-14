@@ -140,6 +140,9 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   const payloadId = () => clock.now() * 1000 + (seq++ % 1000);
   const secs = () => Math.floor(clock.now() / 1000);
 
+  /* Said once, in plain words, wherever the relay is about to be used: a pairing, a resumed session. */
+  const able = async () => { if (!await crypto.available()) throw new Error('this browser cannot reach a wallet by relay'); };
+
   function rpc(method: string, params: unknown): Promise<unknown> {
     return new Promise((resolve, reject) => { const id = String(clock.now() * 1000000 + (rid++ % 1000000)); calls.set(id, { resolve, reject }); ws!.send(JSON.stringify({ id, jsonrpc: '2.0', method, params })); });
   }
@@ -149,6 +152,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     if (ws && ws.readyState === 1) return Promise.resolve();
     if (opening) return opening;
     opening = (async () => {
+      await able();
       if (!st.rk) { st.rk = await crypto.signingKey(); save(); }
       const jwt = await relayJwt(st.rk, relayUrl, clock, crypto, random);
       const sock = transport(relayUrl + '/?auth=' + jwt + '&projectId=' + encodeURIComponent(o.projectId) + '&ua=' + encodeURIComponent(o.ua || 'wc-2/js-2.26.1/browser/walletlink'));
@@ -260,7 +264,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       return view();
     },
     async connect() {
-      if (!await crypto.available()) throw new Error('this browser cannot reach a wallet by relay');
+      await able();
       const key = hex(random(32)), topic = hex(await crypto.sha256(unhex(key))), kp = await crypto.agreementKey(), id = payloadId();
       const expiry = secs() + 300;
       st.pending = { id, topic, key, priv: kp.priv, pub: kp.pub, expiry }; st.session = null; st.reqs = {}; save();

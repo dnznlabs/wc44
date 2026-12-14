@@ -286,6 +286,20 @@ test('resume forgets a pairing and a session that have expired', async () => {
   assert.equal(JSON.parse(store.get()!).session, null);
 });
 
+test('a stored session on a browser without the curves is refused in plain words, with no socket', async () => {
+  const { link, relay, ports } = setup();
+  const { uri, approval } = await link.connect();
+  wallet(relay, uri, () => null);
+  await approval;
+  link.close();
+  const opened = relay.urls.length;
+
+  const below = composeWalletLink(OPTS, { ...ports, crypto: { ...ports.crypto, available: async () => false } });
+
+  await assert.rejects(below.resume(), /cannot reach a wallet by relay/);
+  assert.equal(relay.urls.length, opened);
+});
+
 test('a store holding something that is not a record is treated as empty', async () => {
   const relay = createMemoryRelay(), store = createMemoryStore('{not json');
 
