@@ -51,8 +51,13 @@ function injectedLink({ name, icon, provider }: BrowserWallet, emit: Emitter<Wal
   return {
     open, session: () => s, wake: () => null,
     request: ({ method, params }: Ask): Asked => (s ? provider.request({ method, params }) : Promise.reject(new Error('no wallet connected'))),
-    /* An extension has no session to end from the page's side; forgetting it is all there is. */
-    async disconnect() { s = null; emit('disconnect'); },
+    /* An extension keeps the site connected until its permission is withdrawn. Wallets that cannot
+       withdraw one refuse the call, and then forgetting the wallet is all there is. */
+    async disconnect() {
+      s = null;
+      await provider.request({ method: 'wallet_revokePermissions', params: [{ eth_accounts: {} }] }).catch(() => {});
+      emit('disconnect');
+    },
   } satisfies Via & { open: unknown };
 }
 
