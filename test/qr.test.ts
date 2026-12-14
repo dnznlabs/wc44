@@ -1,8 +1,8 @@
 /* The code qr.js draws, read back by an independent decoder at every version it can produce. */
 import assert from 'node:assert/strict';
 import jsQR from 'jsqr';
-import { qr } from '../src/qr.js';
-const seen = new Set();
+import { qr } from '../src/core/qr.ts';
+const seen = new Set<number>();
 for (const n of [1, 10, 17, 30, 50, 75, 100, 130, 150, 190, 228, 232, 270, 320, 360, 420]) {
   const text = n === 190 ? 'wc:' + 'a1'.repeat(32) + '@2?expiryTimestamp=1797240000&relay-protocol=irn&symKey=' + 'b2'.repeat(32) : Array.from({ length: n }, (_, i) => 'abcdefghijklmnopqrstuvwxyz0123456789:/?&=%'[(i * 7) % 42]).join('');
   const c = qr(text), k = 4, q = 4, w = (c.size + q * 2) * k, px = new Uint8ClampedArray(w * w * 4).fill(255);

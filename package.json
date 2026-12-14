@@ -4,13 +4,21 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "devDependencies": {
+    "@types/node": "^24",
+    "@types/pngjs": "6.0.5",
+    "@types/ws": "8.18.1",
+    "@walletconnect/relay-auth": "1.1.0",
     "@walletconnect/sign-client": "2.26.1",
+    "@walletconnect/utils": "2.26.1",
     "esbuild": "0.28.2",
     "jsqr": "1.4.0",
     "playwright-core": "1.65.1",
     "pngjs": "7.0.0",
+    "typescript": "7.0.2",
     "ws": "8.18.3"
   }
 }
