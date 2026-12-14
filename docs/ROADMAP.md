@@ -1,0 +1,45 @@
+# wc44 · roadmap
+
+A wallet-connection library for ERC-8244 and ERC-5219 on-chain dapps, paired with gw44 and meant to become the wallet library and interface of every dnzn labs project. Browser wallets are used directly (EIP-6963), and phone wallets over the WalletConnect v2 relay by QR code or link, without sending the page into a wallet's own browser. It must be small enough to store on chain. The brief and the rulings it came with are [#2](https://github.com/dnznlabs/wc44/issues/2). § Decisions below is the decision log.
+
+Milestones run in order. A milestone is done when every acceptance criterion in its `MILESTONE.md` is demonstrably met.
+
+| Milestone | Goal | Status |
+|:----------|:-----|:-------|
+| [M01 — The core, in TypeScript](milestones/m01/MILESTONE.md) | The prototype's protocol confirmed on real phones, then rewritten in strict TypeScript behind ports, with types, packed but not published, still one chunk | not started |
+| M02 — Widgets, themes and the dev site | Web components themed by CSS variables, with the dev wallet as one theme; `make serve` serves the dev dapp, one page per widget and a documentation page, all as plain static pages | not started |
+| M03 — Public | The Reown project settled, the repository public, and `@dnzn/wc44` published from CI with npm provenance | not started |
+| M04 — On chain | wc44's own dapp on the dnzn design base, stored on chain through `add.sh onchain-dapp ../design-base` and served at `wc44.dnzn.dev` by gw44, with the domain verified for the relay | not started |
+
+## Order
+
+**M01 starts with phones, not code.** The question that could invalidate the most work is whether the prototype's protocol, a minimal dapp side, is accepted by the wallets people actually hold. Trust, Rainbow, Coinbase and Tangem have never been tried on a real device (#2). A wallet that refuses it changes the core, and finding that out after the rewrite and the widgets means redoing both. So M01's first phase runs the device matrix on the prototype as it stands. The rewrite then ports a protocol already known to work.
+
+**M02 before M03** because what is published is the library together with its widgets: publishing the core first would make `0.x` an interface the widgets then break. **M03 before M04** for two measured reasons. npm accepts provenance only from a public repository (GitHub changelog, 2023-07-26: provenance from private source repositories is no longer supported), so the package cannot be published from this repository while it is private. And a page served from chain links its own source at a commit; links into a private repository are dead for every visitor. Decision 5 puts the Reown project ahead of going public, so M03 is the first point at which `wc44.dnzn.dev` can be registered with Reown at all.
+
+Loading the library through `deck` is not this project's work (#2).
+
+## Decisions
+
+Ruled by Denizen in Claude Code on 2026-12-14 and written on #2. His ruling 1 was the switch of focus to this project, recorded in the handbook's `FOCUS.md`.
+
+1. **The core is rewritten in strict TypeScript behind ports, as gw44 is, and ships its types.** Ruling 2 on #2. The prototype in `src/` is the behavioural reference and is replaced, not extended.
+2. **Widgets, themes and documentation are plain static pages first; the on-chain site is its own later milestone,** added with `add.sh onchain-dapp ../design-base`. Ruling 3 on #2. Rejected: installing the fragment at the start, which brings Foundry and contract review in before there is a site to store.
+3. **Widgets are web components:** custom elements styled by CSS variables, so a theme is a stylesheet and the dev wallet is one theme. Ruling 4 on #2.
+4. **The npm name is `@dnzn/wc44`.** Ruling 5 on #2.
+5. **The Reown project is settled before the repository goes public.** Until then the dev project ID is used and is never written into a tracked file. Ruling 6 on #2.
+
+Open, each a `decision` issue in the five-line form whose default proceeds unless ruled:
+
+6. **Ed25519 and X25519 on older browsers: a fallback or a floor.** [#3](https://github.com/dnznlabs/wc44/issues/3). Recommended and default: a stated floor, declared as a capability of the crypto port, so the relay path reports itself unavailable and browser wallets keep working. Blocks M01 criterion 6.
+
+## Findings carried forward
+
+- **The QR code uses one fixed mask** instead of the best of eight (`AGENTS.md` § Gotchas). It is valid and reads back at every size tested. It stays as it is unless a camera in M01's device matrix fails to read it, which would make choosing among the eight M02's work.
+- **Playwright's Chromium does not launch on the development VM** (`libnspr4.so` missing, measured 2026-12-14). `WC44_CHROMIUM` is the workaround, and CI installs its own browser, so CI is where e2e results are read. This affects the machine, not the project.
+
+## Not on the roadmap
+
+- **Loading through `deck`.** A later project (#2).
+- **Chains other than EVM.** wc44 is the dapp side for `eip155` only. That is where its size comes from (README § Motivation).
+- **The wallet's side of the protocol.** The official client stays a dev dependency, used only as the other side in tests.
