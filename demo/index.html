@@ -13,7 +13,11 @@
   input, select { width: 100%; box-sizing: border-box; padding: 10px; font: inherit; background: #14181d; color: inherit; border: 1px solid #2a2f36; border-radius: 6px; margin-bottom: 8px; }
   button, a.btn { display: block; width: 100%; box-sizing: border-box; padding: 12px; margin-top: 8px; font: inherit; font-weight: 600; text-align: center; text-decoration: none; color: #0b0d10; background: #f2b84b; border: 0; border-radius: 6px; }
   button.quiet, a.quiet { background: #14181d; color: #e7e9ec; border: 1px solid #2a2f36; }
-  button:disabled { opacity: .45; }
+  button, a.btn { cursor: pointer; transition: filter .08s, transform .08s; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  button:hover, a.btn:hover { filter: brightness(1.12); }
+  button:active, a.btn:active { filter: brightness(.82); transform: translateY(1px) scale(.985); }
+  button:focus-visible, a.btn:focus-visible { outline: 2px solid #e7e9ec; outline-offset: 2px; }
+  button:disabled { opacity: .45; cursor: default; filter: none; transform: none; }
   dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font-size: 13px; }
   dt { color: #9aa3ad; } dd { margin: 0; overflow-wrap: anywhere; }
   #code { background: #fff; border-radius: 6px; max-width: 300px; margin: 0 auto 8px; line-height: 0; }
