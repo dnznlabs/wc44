@@ -1,0 +1,14 @@
+version: "0.5"
+
+processes:
+  demo:
+    command: "node tools/serve.mjs"
+    availability:
+      restart: "on_failure"
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        port: ${WC44_PORT}
+        path: /wc44.js
+      initial_delay_seconds: 1
+      period_seconds: 2

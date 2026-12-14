@@ -1,2 +1,67 @@
-# wc44
-DNZN // WC44
+# DNZN // WC44
+
+A small wallet-connection library for on-chain dapps: one interface over the wallets in the browser and the wallets on a phone, without sending the page into a wallet's own browser.
+
+by **Denizen.** // dxnzn.wei
+
+A page asks wc44 to connect. A wallet installed in the browser (EIP-6963) is used directly. A wallet on a phone is reached over the WalletConnect relay, by a QR code from a desktop or a link from the same phone, and the page stays where it was opened. Both give the page the same session, requests and events. The library has no dependencies and is written to be small enough to be stored on chain beside the ERC-8244 and ERC-5219 pages that load it; `make size` prints what it costs. It pairs with [gw44](https://github.com/dnznlabs/gw44), the gateway that serves those pages.
+
+## Motivation
+
+A page stored on chain pays for every byte it loads, and so does everyone who deploys it. A contract holds at most 24,576 bytes of code, so a library is stored in chunks of that size, and each stored byte costs 200 gas before the transaction's own data is counted. The official WalletConnect client was not written with that budget in mind:
+
+| LIBRARY | MINIFIED | GZIPPED | CHUNKS ON CHAIN | GAS TO STORE |
+|:---|---:|---:|---:|---:|
+| `@walletconnect/sign-client` 2.26.1 | 450,633 B | 136,810 B | 6 | 27.4 M |
+| `wc44.js` | 13,881 B | 5,538 B | 1 | 1.1 M |
+| `wc44.js` and `qr.js` | 16,882 B | 6,975 B | 1 | 1.4 M |
+
+Measured 2026-12-14 with `make size`: esbuild, minified, then gzip at level 9. Gas is the gzipped size at 200 gas a byte, the code deposit alone. The official figure is the client with no interface; the modal usually shipped with it is extra.
+
+The difference is scope, not compression. The official client is both sides of the protocol, the wallet's and the dapp's, for every chain family, with its own storage, logging, telemetry and sign-in layers, and it bundles its own elliptic-curve and cipher code. wc44 is the dapp's side for EVM chains only, and uses the browser's own cryptography. The alternative most on-chain pages take today is to support only the wallet in the browser, which on a phone means opening the page inside a wallet app. wc44 exists so that a page can stay where it was opened and still fit in one contract.
+
+## Release Info
+
+### Project Status
+
+| STATUS | VERSION | AUDIT |
+|:---|:---|:---|
+| `pre-mvp` | `0.0.0` | no external audit |
+
+Not published. The library is the prototype it was proven with, moved here unchanged; its interface will change. It will be served at `wc44.dnzn.dev`.
+
+**Alpha software is alpha, act accordingly.**
+
+## What is here
+
+| PATH | WHAT |
+|:---|:---|
+| `src/wc44.js` | The library: `createWallet()` over browser wallets and the relay, and `createWalletLink()`, the relay client by itself |
+| `src/qr.js` | The QR code for a pairing link, as an optional module |
+| `demo/index.html` | The dev wallet: connect, sign, send, and a log of everything that passes |
+
+## Development
+
+### Common Helpers
+
+```bash
+make init           # Initialize the development environment (devbox, git hooks)
+make serve          # The dev wallet on http://localhost:4400/
+make check          # Everything a PR must pass: make test and make e2e
+make size           # Minified and gzipped size of each module
+make help           # List every command
+```
+
+The dev wallet needs a Reown project ID to reach a phone wallet; it asks for one and keeps it in the browser. A wallet in the browser needs none. A phone reaches the page only over https, so serve it through a tunnel.
+
+`make e2e` needs Playwright's Chromium: `make browsers` installs it.
+
+## Documentation
+
+| DOCUMENT | DESCRIPTION |
+|----------|-------------|
+| [Working Conventions](AGENTS.md) | Layout, commands and gotchas for contributors, human or agent |
+
+## License
+
+MIT — see [LICENSE](LICENSE).
