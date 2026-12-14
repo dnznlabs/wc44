@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { verifyJWT } from '@walletconnect/relay-auth';
 import { deriveSymKey, generateKeyPair } from '@walletconnect/utils';
+import { createMemoryClock } from '../src/adapters/clock/memory.ts';
+import { createSystemClock } from '../src/adapters/clock/system.ts';
 import { createWebCrypto, createWebRandom } from '../src/adapters/crypto/webcrypto.ts';
 import { relayJwt } from '../src/core/jwt.ts';
 
@@ -18,7 +20,7 @@ test('both sides of a key agreement arrive at the official library\'s session ke
 });
 
 test('the relay sign-in is a one-day EdDSA token the official verifier accepts', async () => {
-  const rk = await crypto_.signingKey(), now = () => 1_800_000_000_123;
+  const rk = await crypto_.signingKey(), now = createMemoryClock(1_800_000_000_123);
 
   const jwt = await relayJwt(rk, 'wss://relay.example', now, crypto_, random);
 
@@ -34,7 +36,7 @@ test('the relay sign-in is a one-day EdDSA token the official verifier accepts',
 });
 
 test('a token with one changed character does not verify', async () => {
-  const jwt = await relayJwt(await crypto_.signingKey(), 'wss://relay.example', Date.now, crypto_, random);
+  const jwt = await relayJwt(await crypto_.signingKey(), 'wss://relay.example', createSystemClock(), crypto_, random);
   const at = jwt.lastIndexOf('.') + 5, changed = jwt.slice(0, at) + (jwt[at] === 'A' ? 'B' : 'A') + jwt.slice(at + 1);
 
   const ok = await Promise.resolve(verifyJWT(changed)).catch(() => false);
@@ -46,7 +48,7 @@ test('the same relay key signs in under the same name each time, with a new subj
   const rk = await crypto_.signingKey();
   const claims = (jwt: string) => JSON.parse(Buffer.from(jwt.split('.')[1]!, 'base64url').toString());
 
-  const a = claims(await relayJwt(rk, 'wss://relay.example', Date.now, crypto_, random)), b = claims(await relayJwt(rk, 'wss://relay.example', Date.now, crypto_, random));
+  const a = claims(await relayJwt(rk, 'wss://relay.example', createSystemClock(), crypto_, random)), b = claims(await relayJwt(rk, 'wss://relay.example', createSystemClock(), crypto_, random));
 
   assert.equal(a.iss, b.iss);
   assert.notEqual(a.sub, b.sub);

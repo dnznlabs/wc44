@@ -20,6 +20,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src/core", "src/adapters/store/memory.ts", "src/adapters/socket/memory.ts", "src/adapters/wallets", "src/adapters/crypto", "tools", "test"],
+  "include": ["src/core", "src/adapters/store/memory.ts", "src/adapters/socket/memory.ts", "src/adapters/wallets", "src/adapters/clock", "src/adapters/crypto", "tools", "test"],
   "exclude": ["test/e2e"]
 }

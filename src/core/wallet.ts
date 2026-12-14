@@ -92,7 +92,7 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
     async resume() {
       if (rec.via === 'relay' || !rec.via) { const s = await relay.resume(); return rec.via ? s : null; }
       /* An extension announces itself a moment after load; give it that moment. */
-      for (let i = 0; i < 10 && !find(rec.via); i++) await new Promise(r => setTimeout(r, 50));
+      for (let i = 0; i < 10 && !find(rec.via); i++) await new Promise<void>(r => rest.clock.after(50, r));
       const d = find(rec.via); if (!d) return null;
       if (!inj) inj = injectedLink(d, emit);
       return inj.session() || inj.open(true);

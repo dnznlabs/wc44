@@ -2,6 +2,7 @@
    a stand-in relay between them. */
 import assert from 'node:assert/strict';
 import { SignClient } from '@walletconnect/sign-client';
+import { createSystemClock } from '../src/adapters/clock/system.ts';
 import { createWebCrypto, createWebRandom } from '../src/adapters/crypto/webcrypto.ts';
 import { createMemoryStore } from '../src/adapters/store/memory.ts';
 import { open, seal } from '../src/core/cipher.ts';
@@ -53,7 +54,7 @@ wallet.on('session_request', async ev => {
 
 /* Node's own WebSocket behind the transport port, kept in a list so a test can drop them. */
 const socks: WebSocket[] = [];
-const ports = { store: createMemoryStore(), now: Date.now, crypto: createWebCrypto(), random: createWebRandom(), transport: (u: string) => { const s = new WebSocket(u); socks.push(s); return s as unknown as Socket; } };
+const ports = { store: createMemoryStore(), clock: createSystemClock(), crypto: createWebCrypto(), random: createWebRandom(), transport: (u: string) => { const s = new WebSocket(u); socks.push(s); return s as unknown as Socket; } };
 const opts = { projectId: PROJECT, relayUrl: URL_, chains: [1, 8453], metadata: { name: 'wc44 test', description: 'test dapp', url: 'https://dapp.example', icons: [] } };
 let dapp = composeWalletLink(opts, ports); dapp.on('error', e => console.log('dapp error:', e.message));
 

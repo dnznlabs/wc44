@@ -9,7 +9,7 @@ A wallet-connection library for on-chain dapps: browser wallets by EIP-6963 and 
 ## Repo Structure
 
 - `src/core/` — the protocol, with no I/O: `link.ts` is `composeWalletLink()`, the relay client (pairing, session, requests); `wallet.ts` is `composeWallet()`, the front that adds browser wallets; `envelope.ts` and `cipher.ts` the message envelope and its ChaCha20-Poly1305; `jwt.ts` the relay sign-in; `qr.ts` the QR code, a build entry of its own. `ports.ts` is every port: `Store`, `Transport` and `Socket`, `Clock`, `Random`, `Cryptography`, `WalletSource`.
-- `src/adapters/` — `socket/websocket.ts` and `socket/memory.ts` (a relay in one process, with a `peer()` a test plays the wallet through); `store/local.ts` and `store/memory.ts`; `crypto/webcrypto.ts` (also the randomness); `wallets/eip6963.ts` and `wallets/memory.ts`.
+- `src/adapters/` — `socket/websocket.ts` and `socket/memory.ts` (a relay in one process, with a `peer()` a test plays the wallet through); `store/local.ts` and `store/memory.ts`; `crypto/webcrypto.ts` (also the randomness); `wallets/eip6963.ts` and `wallets/memory.ts`; `clock/system.ts` and `clock/memory.ts`.
 - `src/index.ts` — what a page imports: `createWallet()` and `createWalletLink()`, which are the two `compose` functions with a browser's adapters filled in, plus `createLocalStore()` and the types. A name is exported when a page needs it.
 - `demo/index.html` — the dev wallet page. `tools/serve.ts` serves it and `dist/` from a fixed table of paths.
 - `tools/` — `build.ts` (esbuild, to `dist/`), `serve.ts`, `size.ts`.
@@ -26,11 +26,12 @@ A wallet-connection library for on-chain dapps: browser wallets by EIP-6963 and 
 
 - Strict TypeScript, erasable syntax only: Node runs `tools/` and `test/` directly, with no build step. Imports carry the `.ts` extension.
 - No runtime dependencies. Everything in `package.json` is a dev dependency, and the official client and its libraries are there only as the tests' other side and reference.
-- **Nothing under `src/core` imports an adapter or touches a global that does I/O**: no `WebSocket`, `crypto`, `localStorage`, `window` or `Date`. `grep -rn 'adapters/' src/core` prints nothing. Timers (`setTimeout`) are the one exception, used for the reconnect and for the wait on a late wallet announcement.
+- **Nothing under `src/core` imports an adapter or touches a global that does I/O**: no `WebSocket`, `crypto`, `localStorage`, `window` or `Date`. `grep -rn 'adapters/' src/core` prints nothing. Timers go through `Clock.after`, so a test moves time with `createMemoryClock().advance()`.
 - A new consumer calls `createWallet()` or `createWalletLink()`; a test calls `composeWallet()` or `composeWalletLink()` with the memory adapters.
 - Size is a feature: the library is meant to fit in a contract. A change that grows `make size` says by how much in its PR. A type costs nothing; a property name on a port does, because the minifier keeps it.
 - Tests do not check the library against itself where the official client's libraries can be the other side.
 - A Reown project ID is never written into a tracked file. The dev wallet takes it from its input or `?projectId=`.
+- **What a wallet sends is hostile**, however well the envelope authenticates it: whoever scanned the code is the peer. `src/core/link.ts` keeps an account only as an address on a numbered chain, a chain only as a positive integer, metadata only as strings, and a redirect only with a scheme that cannot run script; `wake()` is the one way to the redirect. A new field read from a message gets its check where it is read.
 
 ## Gotchas
 
