@@ -73,9 +73,9 @@ const nodes = (page: Page) => page.evaluate(() => document.querySelectorAll('*')
     const real = crypto.subtle.generateKey.bind(crypto.subtle) as (...a: unknown[]) => Promise<unknown>;
     crypto.subtle.generateKey = ((a: { name?: string }, ...rest: unknown[]) => (/25519/.test(String(a && a.name)) ? Promise.reject(new DOMException('Unrecognized name.', 'NotSupportedError')) : real(a, ...rest))) as typeof crypto.subtle.generateKey;
   });
+  const sockets: string[] = []; page.on('websocket', ws => sockets.push(ws.url()));
   await page.goto('http://127.0.0.1:' + WEB + '/');
   await make(page);
-  const sockets: string[] = []; page.on('websocket', ws => sockets.push(ws.url()));
   assert.deepEqual(await page.evaluate(() => (window as unknown as Win).w.capabilities()), { relay: false });
   console.log('ok  without the curves the relay is reported unavailable before any connect');
   const refused = await page.evaluate(() => (window as unknown as Win).w.connect().then(() => 'connected', (e: Error) => e.message));
