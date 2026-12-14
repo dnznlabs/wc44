@@ -8,15 +8,15 @@ A page asks wc44 to connect. A wallet installed in the browser (EIP-6963) is use
 
 ## Motivation
 
-A page stored on chain pays for every byte it loads, and so does everyone who deploys it. A contract holds at most 24,576 bytes of code, so a library is stored in chunks of that size, and each stored byte costs 200 gas before the transaction's own data is counted. The official WalletConnect client was not written with that budget in mind:
+A page stored on chain pays for every byte it loads, and so does everyone who deploys it. A contract holds at most 24 KB of code (24,576 bytes), so a library is stored in chunks of that size, and each stored byte costs 200 gas before the transaction's own data is counted. The official WalletConnect client was not written with that budget in mind:
 
 | LIBRARY | MINIFIED | GZIPPED | CHUNKS ON CHAIN | GAS TO STORE |
 |:---|---:|---:|---:|---:|
-| `@walletconnect/sign-client` 2.26.1 | 450,633 B | 136,810 B | 6 | 27.4 M |
-| `wc44.js` | 13,881 B | 5,538 B | 1 | 1.1 M |
-| `wc44.js` and `qr.js` | 16,882 B | 6,975 B | 1 | 1.4 M |
+| `@walletconnect/sign-client` 2.26.1 | 440.1 KB | 133.6 KB | 6 | 27.4 M |
+| `wc44.js` | 13.6 KB | 5.4 KB | 1 | 1.1 M |
+| `wc44.js` and `qr.js` | 16.5 KB | 6.8 KB | 1 | 1.4 M |
 
-Measured 2026-12-14 with `make size`: esbuild, minified, then gzip at level 9. Gas is the gzipped size at 200 gas a byte, the code deposit alone. The official figure is the client with no interface; the modal usually shipped with it is extra.
+Measured 2026-12-14 with `make size`: esbuild, minified, then gzip at level 9; 1 KB is 1,024 bytes. Gas is the gzipped size at 200 gas a byte, the code deposit alone. The official figure is the client with no interface; the modal usually shipped with it is extra.
 
 The difference is scope, not compression. The official client is both sides of the protocol, the wallet's and the dapp's, for every chain family, with its own storage, logging, telemetry and sign-in layers, and it bundles its own elliptic-curve and cipher code. wc44 is the dapp's side for EVM chains only, and uses the browser's own cryptography. The alternative most on-chain pages take today is to support only the wallet in the browser, which on a phone means opening the page inside a wallet app. wc44 exists so that a page can stay where it was opened and still fit in one contract.
 
