@@ -1,0 +1,36 @@
+// The package as npm would pack it: what it lists, what it exports, and that it depends on nothing.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+const root = new URL('..', import.meta.url).pathname;
+const manifest = JSON.parse(readFileSync(root + 'npm/package.json', 'utf8'));
+
+test('the tarball lists each module with a declaration beside it', () => {
+  const [pack] = JSON.parse(execFileSync('npm', ['pack', './npm', '--dry-run', '--json'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })) as [{ name: string; files: { path: string }[] }];
+
+  const files = pack.files.map(f => f.path);
+
+  assert.equal(pack.name, '@dnzn/wc44');
+  for (const f of ['lib/wc44.js', 'lib/wc44.d.ts', 'lib/qr.js', 'lib/qr.d.ts', 'lib/types/index.d.ts', 'lib/types/core/qr.d.ts', 'LICENSE', 'README.md', 'package.json']) assert.ok(files.includes(f), f);
+  assert.deepEqual(files.filter(f => !/^(lib\/|LICENSE$|README\.md$|package\.json$)/.test(f)), []);
+});
+
+test('exports names both entry points, each with its types', () => {
+  assert.deepEqual(manifest.exports, { '.': { types: './lib/wc44.d.ts', default: './lib/wc44.js' }, './qr': { types: './lib/qr.d.ts', default: './lib/qr.js' } });
+});
+
+/* `npm pack` ignores the flag and `npm publish` obeys it. The pull request that publishes removes
+   it on purpose. */
+test('the package cannot be published as it stands', () => {
+  assert.equal(manifest.private, true);
+});
+
+test('the package depends on nothing at run time', () => {
+  for (const k of ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies']) assert.equal(manifest[k], undefined, k);
+});
+
+test('the installed copy is the build, byte for byte', () => {
+  for (const f of ['wc44.js', 'qr.js', 'wc44.d.ts', 'qr.d.ts']) assert.deepEqual(readFileSync(root + 'node_modules/@dnzn/wc44/lib/' + f), readFileSync(root + 'npm/lib/' + f), f);
+});

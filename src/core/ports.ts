@@ -1,5 +1,7 @@
 // Everything the library reaches outside itself for.
-import type { Bytes } from './bytes.ts';
+/* Here and not with the helpers in bytes.ts, so that a consumer's compiler reading these
+   declarations never meets that module's globals. */
+export type Bytes = Uint8Array<ArrayBuffer>;
 
 /** One string that outlives a reload: the pairing in flight, the session, the requests still open. */
 export interface Store {

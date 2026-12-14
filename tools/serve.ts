@@ -1,4 +1,4 @@
-// The dev host: the demo page and the built library. WC44_PORT (4400), WC44_HOST (127.0.0.1).
+// The dev host: the demo page and the packed library. WC44_PORT (4400), WC44_HOST (127.0.0.1).
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 
@@ -6,11 +6,13 @@ const port = Number(process.env['WC44_PORT'] ?? 4400);
 const host = process.env['WC44_HOST'] ?? '127.0.0.1';
 
 // A lookup, not a path join on the URL: nothing a request says is a path.
+// The library is the unpacked tarball `make build` installs, so the page runs what the package ships.
+const LIB = 'node_modules/@dnzn/wc44/lib/';
 const HTML = 'text/html; charset=utf-8', JS = 'text/javascript; charset=utf-8';
 const FILES: Record<string, [file: string, type: string]> = {
   '/': ['demo/index.html', HTML],
-  '/wc44.js': ['dist/wc44.js', JS],
-  '/qr.js': ['dist/qr.js', JS],
+  '/wc44.js': [LIB + 'wc44.js', JS],
+  '/qr.js': [LIB + 'qr.js', JS],
 };
 
 createServer((req, res) => {

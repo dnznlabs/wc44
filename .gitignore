@@ -6,4 +6,6 @@
 # Project ignores below.
 
 node_modules/
-dist/
+npm/lib/
+npm/LICENSE
+.tmp/

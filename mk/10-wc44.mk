@@ -2,9 +2,10 @@
 WC44_PORT ?= 4400
 export WC44_PORT
 
-# Three programs with different globals: Node (core, memory adapters, tools, tests), a page (the
-# library's surface and its browser adapters), and the browser test.
-TSCONFIGS := tsconfig.json tsconfig.dom.json tsconfig.e2e.json
+# Four programs with different globals: Node (core, memory adapters, tools, tests), a page (the
+# library's surface and its browser adapters), the browser test, and a consumer of the package with
+# neither Node's types nor a page's.
+TSCONFIGS := tsconfig.json tsconfig.dom.json tsconfig.e2e.json tsconfig.pack.json
 
 .PHONY: build serve typecheck test e2e check size browsers clean
 
@@ -12,13 +13,14 @@ node_modules: package.json package-lock.json
 	npm ci
 	@touch node_modules
 
-build: node_modules ## Build dist/wc44.js and dist/qr.js
+build: node_modules ## Build the npm package into npm/lib/, pack it, and install the tarball
 	node tools/build.ts
 
 serve: build ## Serve the dev wallet on localhost:$(WC44_PORT) under process-compose
 	process-compose $(addprefix -f ,$(sort $(wildcard procs/*.yml))) up
 
-typecheck: node_modules ## Strict typecheck of every program
+# After the build: the interop test and the consumer fixture import the installed tarball.
+typecheck: build ## Strict typecheck of every program
 	@for c in $(TSCONFIGS); do npx tsc -p $$c || exit 1; done
 
 test: typecheck ## Typecheck, unit tests, and interop with the official client over a stand-in relay
@@ -37,4 +39,4 @@ size: build ## Minified and gzipped size of each module; fails past one 24,000 B
 check: test e2e ## Everything a PR must pass
 
 clean: ## Remove build output
-	rm -rf dist
+	rm -rf npm/lib npm/LICENSE .tmp node_modules/@dnzn

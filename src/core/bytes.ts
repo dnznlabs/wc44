@@ -1,4 +1,6 @@
-export type Bytes = Uint8Array<ArrayBuffer>;
+import type { Bytes } from './ports.ts';
+
+export type { Bytes };
 
 export const te = new TextEncoder(), td = new TextDecoder();
 export const hex = (b: Bytes): string => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
