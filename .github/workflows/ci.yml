@@ -1,4 +1,5 @@
-# What a push must pass: the whole-tree secret scan, the interop tests, and the dev wallet in a browser.
+# What a push must pass: the whole-tree secret scan, the typechecks, the unit and interop tests, the
+# dev wallet in a browser, and the size of one chunk.
 # Offline: the relay in every test is the stand-in.
 name: ci
 
@@ -41,14 +42,15 @@ jobs:
       - name: Install the browser
         run: devbox run -- npx playwright-core install --with-deps chromium-headless-shell
 
-      - name: Interop and QR tests
+      - name: Typecheck, unit tests and interop
         run: devbox run -- make test
 
+      # `make e2e` builds dist/ first: the page is served the built library.
       - name: The dev wallet in a browser
         run: devbox run -- make e2e
 
-      # The no-runtime-dependency claim, checked: only the root line.
-      - name: No runtime dependencies, and what the library weighs
+      # The no-runtime-dependency claim, checked: only the root line. `make size` fails past one chunk.
+      - name: No runtime dependencies, and the library fits in one chunk
         shell: bash
         run: |
           set -eo pipefail
