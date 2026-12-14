@@ -13,8 +13,8 @@ A page stored on chain pays for every byte it loads, and so does everyone who de
 | LIBRARY | MINIFIED | GZIPPED | CHUNKS ON CHAIN | GAS TO STORE |
 |:---|---:|---:|---:|---:|
 | `@walletconnect/sign-client` 2.26.1 | 440.1 KB | 133.6 KB | 6 | 27.4 M |
-| `wc44.js` | 14.7 KB | 6.1 KB | 1 | 1.2 M |
-| `wc44.js` and `qr.js` | 17.6 KB | 7.5 KB | 1 | 1.5 M |
+| `wc44.js` | 14.9 KB | 6.2 KB | 1 | 1.3 M |
+| `wc44.js` and `qr.js` | 17.8 KB | 7.6 KB | 1 | 1.6 M |
 
 Measured 2026-12-14 with `make size`: esbuild, minified, then gzip at level 9; 1 KB is 1,024 bytes. Gas is the gzipped size at 200 gas a byte, the code deposit alone. The official figure is the client with no interface; the modal usually shipped with it is extra.
 
@@ -55,6 +55,8 @@ make check          # Everything a PR must pass: make test (typecheck first) and
 make size           # Minified and gzipped size of each module; fails past one chunk
 make help           # List every command
 ```
+
+Reaching a wallet by relay needs a browser with Ed25519 and X25519 in WebCrypto: Safari 17, Chrome 137, Firefox 130, or later, on https or `localhost`. Below that, `capabilities()` says so before anything is offered, and a wallet in the browser still works.
 
 The dev wallet needs a Reown project ID to reach a phone wallet; it asks for one and keeps it in the browser. A wallet in the browser needs none. A phone reaches the page only over https, so serve it through a tunnel.
 

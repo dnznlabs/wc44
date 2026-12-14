@@ -21,6 +21,6 @@ export function createWallet(o: LinkOptions & Partial<WalletPorts>): Wallet {
 }
 
 export { createLocalStore } from './adapters/store/local.ts';
-export type { Ask, Asked, Late, LinkEvents, LinkOptions, LinkPorts, Metadata, Session, WalletError, WalletLink } from './core/link.ts';
+export type { Ask, Asked, Capabilities, Late, LinkEvents, LinkOptions, LinkPorts, Metadata, Session, WalletError, WalletLink } from './core/link.ts';
 export type { BrowserWallet, Bytes, Clock, Cryptography, Keypair, Provider, Random, Socket, Store, Transport, WalletSource } from './core/ports.ts';
 export type { Wallet, WalletEvents, WalletInfo, WalletPorts } from './core/wallet.ts';
