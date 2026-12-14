@@ -1,6 +1,7 @@
 // The front: which way a wallet is reached, and what is remembered about it.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createSystemClock } from '../src/adapters/clock/system.ts';
 import { createWebCrypto, createWebRandom } from '../src/adapters/crypto/webcrypto.ts';
 import { createMemoryRelay } from '../src/adapters/socket/memory.ts';
 import { createMemoryStore } from '../src/adapters/store/memory.ts';
@@ -25,7 +26,7 @@ const ext = (p: Provider, id = 'example.fake'): BrowserWallet => ({ id, name: 'F
 
 function setup(found: BrowserWallet[] = []) {
   const relay = createMemoryRelay(), store = createMemoryStore(), wallets = createMemoryWallets(found);
-  const ports = { store, transport: relay.transport, now: Date.now, wallets, ...CRYPTO };
+  const ports = { store, transport: relay.transport, clock: createSystemClock(), wallets, ...CRYPTO };
   return { relay, store, wallets, ports, wallet: composeWallet(OPTS, ports) };
 }
 
@@ -104,7 +105,7 @@ test('after a reload the remembered browser wallet is resumed without a prompt',
 test('resume waits for a remembered wallet that announces itself a moment late', async () => {
   const { p } = provider();
   const store = createMemoryStore(JSON.stringify({ via: 'example.fake', wc: null })), wallets = createMemoryWallets();
-  const wallet = composeWallet(OPTS, { store, transport: createMemoryRelay().transport, now: Date.now, wallets, ...CRYPTO });
+  const wallet = composeWallet(OPTS, { store, transport: createMemoryRelay().transport, clock: createSystemClock(), wallets, ...CRYPTO });
 
   setTimeout(() => wallets.announce(ext(p)), 120);
   const session = await wallet.resume();
@@ -114,7 +115,7 @@ test('resume waits for a remembered wallet that announces itself a moment late',
 
 test('resume gives up on a remembered wallet that never turns up', async () => {
   const store = createMemoryStore(JSON.stringify({ via: 'gone.wallet', wc: null }));
-  const wallet = composeWallet(OPTS, { store, transport: createMemoryRelay().transport, now: Date.now, wallets: createMemoryWallets(), ...CRYPTO });
+  const wallet = composeWallet(OPTS, { store, transport: createMemoryRelay().transport, clock: createSystemClock(), wallets: createMemoryWallets(), ...CRYPTO });
 
   assert.equal(await wallet.resume(), null);
 });

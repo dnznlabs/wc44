@@ -20,8 +20,11 @@ export interface Socket {
 
 export type Transport = (url: string) => Socket;
 
-/** Milliseconds since the epoch. */
-export type Clock = () => number;
+/** Time: `now` is milliseconds since the epoch, and `after` runs `f` once, `ms` later. */
+export interface Clock {
+  now(): number;
+  after(ms: number, f: () => void): void;
+}
 
 /** `n` bytes nobody can guess: keys, nonces and the sign-in's subject are made of them. */
 export type Random = (n: number) => Bytes;

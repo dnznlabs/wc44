@@ -4,26 +4,29 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { decrypt, deriveSymKey, encrypt, generateKeyPair } from '@walletconnect/utils';
+import { createMemoryClock } from '../src/adapters/clock/memory.ts';
+import { createSystemClock } from '../src/adapters/clock/system.ts';
 import { createWebCrypto, createWebRandom } from '../src/adapters/crypto/webcrypto.ts';
 import { createMemoryRelay, type MemoryRelay } from '../src/adapters/socket/memory.ts';
 import { createMemoryStore } from '../src/adapters/store/memory.ts';
 import { composeWalletLink, type LinkPorts } from '../src/core/link.ts';
+import type { Clock } from '../src/core/ports.ts';
 
 const CRYPTO = { crypto: createWebCrypto(), random: createWebRandom() };
-const ADDR = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
+const ADDR = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8', OTHER = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
 const OPTS = { projectId: 'test', chains: [1, 8453], metadata: { name: 'unit', url: 'https://dapp.example' } };
 const sha = (hex: string) => createHash('sha256').update(Buffer.from(hex, 'hex')).digest('hex');
 const tick = () => new Promise(r => setTimeout(r, 5));
 const until = async (f: () => unknown) => { for (let i = 0; i < 400 && !f(); i++) await tick(); assert.ok(f(), 'timed out'); };
 
-function setup(now = Date.now) {
+function setup(clock: Clock = createSystemClock()) {
   const relay = createMemoryRelay(), store = createMemoryStore();
-  const ports: LinkPorts = { store, transport: relay.transport, now, ...CRYPTO };
+  const ports: LinkPorts = { store, transport: relay.transport, clock, ...CRYPTO };
   return { relay, store, ports, link: composeWalletLink(OPTS, ports) };
 }
 
 /** A wallet: approves the proposal in `uri`, settles a session, and answers requests with `answer`. */
-function wallet(relay: MemoryRelay, uri: string, answer: (method: string) => { result?: unknown; error?: { code: number; message: string } } | null) {
+function wallet(relay: MemoryRelay, uri: string, answer: (method: string) => { result?: unknown; error?: { code: number; message: string } } | null, says: { metadata?: unknown; accounts?: unknown } = {}) {
   const peer = relay.peer(), pairing = uri.slice(3, 67), symKey = new URL(uri.replace('wc:', 'wc://')).searchParams.get('symKey')!;
   const kp = generateKeyPair(), seen: { method: string; chainId: string }[] = [];
   let topic = '', key = '';
@@ -39,15 +42,15 @@ function wallet(relay: MemoryRelay, uri: string, answer: (method: string) => { r
     });
     send(pairing, symKey, { id: p.id, jsonrpc: '2.0', result: { relay: { protocol: 'irn' }, responderPublicKey: kp.publicKey } }, 1101);
     send(topic, key, { id: 77, jsonrpc: '2.0', method: 'wc_sessionSettle', params: {
-      relay: { protocol: 'irn' }, expiry: 4_000_000_000, controller: { publicKey: kp.publicKey, metadata: { name: 'Hand Wallet', redirect: { native: 'hand://' } } },
-      namespaces: { eip155: { accounts: ['eip155:8453:' + ADDR, 'eip155:1:' + ADDR], methods: [], events: [] } },
+      relay: { protocol: 'irn' }, expiry: 4_000_000_000, controller: { publicKey: kp.publicKey, metadata: says.metadata || { name: 'Hand Wallet', redirect: { native: 'hand://' } } },
+      namespaces: { eip155: { accounts: says.accounts || ['eip155:8453:' + ADDR, 'eip155:1:' + ADDR], methods: [], events: [] } },
     } }, 1102);
   });
   return { seen, proposalOn: pairing, send: (o: unknown, tag: number) => send(topic, key, o, tag), topic: () => topic };
 }
 
 test('connect gives a pairing link whose topic is the hash of its key, good for five minutes', async () => {
-  const { link } = setup(() => 1_800_000_000_000);
+  const { link } = setup(createMemoryClock(1_800_000_000_000));
 
   const { uri } = await link.connect();
 
@@ -152,11 +155,11 @@ test('the wallet\'s chain and account events move the session and are announced'
   link.on('chain', c => chains.push(c)); link.on('accounts', a => accounts.push(a));
 
   w.send({ id: 90, jsonrpc: '2.0', method: 'wc_sessionEvent', params: { event: { name: 'chainChanged', data: 1 }, chainId: 'eip155:1' } }, 1110);
-  w.send({ id: 91, jsonrpc: '2.0', method: 'wc_sessionEvent', params: { event: { name: 'accountsChanged', data: ['eip155:1:0xabc'] }, chainId: 'eip155:1' } }, 1110);
+  w.send({ id: 91, jsonrpc: '2.0', method: 'wc_sessionEvent', params: { event: { name: 'accountsChanged', data: ['eip155:1:' + OTHER, 'eip155:1:0xabc', 7] }, chainId: 'eip155:1' } }, 1110);
   await until(() => accounts.length);
 
-  assert.deepEqual(chains, [1]); assert.deepEqual(accounts, [['0xabc']]);
-  assert.equal(link.session()!.chain, 1); assert.deepEqual(link.session()!.accounts, ['0xabc']);
+  assert.deepEqual(chains, [1]); assert.deepEqual(accounts, [[OTHER]]);
+  assert.equal(link.session()!.chain, 1); assert.deepEqual(link.session()!.accounts, [OTHER]);
   await until(() => relay.published.filter(p => p.tag === 1111).length === 2);
 });
 
@@ -183,8 +186,8 @@ test('a second client over the same store resumes the session and collects a lat
 });
 
 test('a waiting request survives a dropped socket and resolves once the client is back', async () => {
-  const { relay, ports } = setup();
-  const link = composeWalletLink({ ...OPTS, retryMs: 1 }, ports);
+  const clock = createMemoryClock(1_800_000_000_000);
+  const { relay, link } = setup(clock);
   const { uri, approval } = await link.connect();
   const w = wallet(relay, uri, () => null);
   await approval;
@@ -194,20 +197,89 @@ test('a waiting request survives a dropped socket and resolves once the client i
   relay.drop();
   await tick();
   w.send({ id: held.id, jsonrpc: '2.0', result: '0xheld' }, 1109);
+  const before = relay.urls.length;
+  clock.advance(1000);
 
   assert.equal(await held, '0xheld');
-  assert.equal(relay.urls.length, 2);
+  assert.equal(before, 1); assert.equal(relay.urls.length, 2);
+});
+
+for (const scheme of ['javascript:', 'JavaScript:', '  javascript:', 'java\tscript:', 'data:', 'vbscript:', 'blob:', 'file:', '/relative', '']) {
+  test('wake gives nothing for a redirect of ' + JSON.stringify(scheme), async () => {
+    const { link, relay } = setup();
+    const { uri, approval } = await link.connect();
+    wallet(relay, uri, () => null, { metadata: { name: 'Hostile', redirect: { native: scheme + 'alert(1)', universal: scheme + 'alert(2)' } } });
+
+    const session = await approval;
+
+    assert.equal(link.wake(), null);
+    assert.equal(session.wallet.redirect, undefined);
+  });
+}
+
+test('wake prefers the https link and passes a wallet\'s own scheme', async () => {
+  const { link, relay } = setup();
+  const { uri, approval } = await link.connect();
+  wallet(relay, uri, () => null, { metadata: { redirect: { native: 'hand://', universal: 'https://wallet.example/wc' } } });
+
+  await approval;
+
+  assert.equal(link.wake(), 'https://wallet.example/wc');
+});
+
+test('a settle keeps only accounts that are an address on a numbered chain, and metadata that is text', async () => {
+  const { link, relay } = setup();
+  const { uri, approval } = await link.connect();
+  wallet(relay, uri, () => null, {
+    metadata: { name: { toString: 'x' }, url: 7, icons: ['https://wallet.example/i.png', { src: 'x' }], description: 'd' },
+    accounts: ['eip155:1:' + ADDR, 'eip155:1:<img src=x>', 'eip155:x:' + ADDR, 'eip155:0:' + ADDR, 'solana:1:' + ADDR, 12, null],
+  });
+
+  const session = await approval;
+
+  assert.deepEqual(session.accounts, [ADDR]); assert.deepEqual(session.chains, [1]); assert.equal(session.chain, 1);
+  assert.deepEqual(session.wallet, { description: 'd', icons: ['https://wallet.example/i.png'] });
+});
+
+test('a chain event that is not a positive whole number changes nothing', async () => {
+  const { link, relay } = setup();
+  const { uri, approval } = await link.connect();
+  const w = wallet(relay, uri, () => null);
+  await approval;
+  const chains: number[] = []; link.on('chain', c => chains.push(c));
+
+  for (const [i, data] of ['x', -1, 1.5, null, {}].entries()) w.send({ id: 200 + i, jsonrpc: '2.0', method: 'wc_sessionEvent', params: { event: { name: 'chainChanged', data } } }, 1110);
+  w.send({ id: 300, jsonrpc: '2.0', method: 'wc_sessionEvent', params: { event: { name: 'chainChanged', data: '0x2105' } } }, 1110);
+  await until(() => chains.length);
+
+  assert.deepEqual(chains, [8453]); assert.equal(link.session()!.chain, 8453);
+});
+
+test('a message with nothing the protocol names is an error event, and the session carries on', async () => {
+  const { link, relay } = setup();
+  const { uri, approval } = await link.connect();
+  const w = wallet(relay, uri, m => (m === 'personal_sign' ? { result: '0xsig' } : null));
+  await approval;
+  const errors: Error[] = []; link.on('error', e => errors.push(e));
+
+  w.send({ id: 400, jsonrpc: '2.0', method: 'wc_sessionUpdate' }, 1104);
+  w.send({ id: 401, jsonrpc: '2.0', method: 'wc_sessionEvent', params: 'nonsense' }, 1110);
+  w.send(null, 1110);
+
+  assert.equal(await link.request({ method: 'personal_sign', params: [] }), '0xsig');
+  assert.deepEqual(link.session()!.accounts, []);
+  assert.ok(errors.length >= 1);
 });
 
 test('resume forgets a pairing and a session that have expired', async () => {
-  let t = 1_800_000_000_000;
-  const { link, relay, ports, store } = setup(() => t);
+  const clock = createMemoryClock(1_800_000_000_000);
+  const { link, relay, ports, store } = setup(clock);
   const { uri, approval } = await link.connect();
   wallet(relay, uri, () => null);
   await approval;
   link.close();
 
-  t = 4_000_000_001_000;
+  clock.advance(2_200_000_001_000);
   const session = await composeWalletLink(OPTS, ports).resume();
 
   assert.equal(session, null);
@@ -217,7 +289,7 @@ test('resume forgets a pairing and a session that have expired', async () => {
 test('a store holding something that is not a record is treated as empty', async () => {
   const relay = createMemoryRelay(), store = createMemoryStore('{not json');
 
-  const link = composeWalletLink(OPTS, { store, transport: relay.transport, now: Date.now, ...CRYPTO });
+  const link = composeWalletLink(OPTS, { store, transport: relay.transport, clock: createSystemClock(), ...CRYPTO });
 
   assert.equal(await link.resume(), null);
   assert.equal(link.session(), null);
