@@ -29,9 +29,9 @@ Ruled by Denizen in Claude Code on 2026-12-14 and written on #2. His ruling 1 wa
 4. **The npm name is `@dnzn/wc44`.** Ruling 5 on #2.
 5. **The Reown project is settled before the repository goes public.** Until then the dev project ID is used and is never written into a tracked file. Ruling 6 on #2.
 
-Open, each a `decision` issue in the five-line form whose default proceeds unless ruled:
+A default that stood, recorded as a default and not as a ruling:
 
-6. **Ed25519 and X25519 on older browsers: a fallback or a floor.** [#3](https://github.com/dnznlabs/wc44/issues/3). Recommended and default: a stated floor, declared as a capability of the crypto port, so the relay path reports itself unavailable and browser wallets keep working. Blocks M01 criterion 6.
+6. **Ed25519 and X25519 on older browsers: a stated floor, not a fallback.** [#3](https://github.com/dnznlabs/wc44/issues/3). The relay path needs WebCrypto's Ed25519 and X25519 (Safari 17, Chrome 137, Firefox 130, in a secure context). Below that, the crypto port reports the curves missing, `capabilities()` gives `relay: false` before anything is offered, a relay `connect()` is refused in plain words without opening a socket, and browser wallets keep working. Stood 2026-12-14, when #12 merged built on it, with no ruling given and the default stated in that PR's review. The issue named no deadline, which the five-line form requires. Rejected: a pure-JavaScript fallback adapter, which costs a second implementation of two curves and is estimated, not measured, at about the library's own size. It stays possible as an adapter behind the same port if a device in M01's matrix fails on the floor.
 
 ## Findings carried forward
 
