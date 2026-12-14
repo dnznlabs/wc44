@@ -2,7 +2,7 @@ version: "0.5"
 
 processes:
   demo:
-    command: "node tools/serve.mjs"
+    command: "node tools/serve.ts"
     availability:
       restart: "on_failure"
     readiness_probe:

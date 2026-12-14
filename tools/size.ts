@@ -1,0 +1,18 @@
+// What a page pays for the library: each built module, then gzipped, in bytes. The last line is the
+// official client bundled the same way, which is the comparison the README makes.
+import { readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
+import { build } from 'esbuild';
+
+const row = (name: string, text: string, note = '') => console.log(name.padEnd(10), String(text.length).padStart(7), 'minified', String(gzipSync(text, { level: 9 }).length).padStart(6), 'gzipped', note);
+const out = process.env['WC44_OUT'] ?? 'dist';
+let all = '';
+for (const name of ['wc44.js', 'qr.js']) { const text = readFileSync(`${out}/${name}`, 'utf8'); all += text; row(name, text); }
+row('together', all);
+
+// One SSTORE2 chunk, as the dapp fragment budgets it. Past this the library no longer fits in one contract.
+const MAX = 24_000, both = gzipSync(all, { level: 9 }).length;
+if (both > MAX) { console.error(`wc44.js with qr.js is ${both} B gzipped, over the ${MAX} B of one chunk`); process.exitCode = 1; }
+
+const official = await build({ stdin: { contents: 'export { SignClient } from "@walletconnect/sign-client"', resolveDir: process.cwd() }, bundle: true, minify: true, format: 'esm', platform: 'browser', write: false, logLevel: 'silent' });
+row('official', official.outputFiles[0]!.text, ' (@walletconnect/sign-client)');

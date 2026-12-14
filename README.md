@@ -13,8 +13,8 @@ A page stored on chain pays for every byte it loads, and so does everyone who de
 | LIBRARY | MINIFIED | GZIPPED | CHUNKS ON CHAIN | GAS TO STORE |
 |:---|---:|---:|---:|---:|
 | `@walletconnect/sign-client` 2.26.1 | 440.1 KB | 133.6 KB | 6 | 27.4 M |
-| `wc44.js` | 13.6 KB | 5.4 KB | 1 | 1.1 M |
-| `wc44.js` and `qr.js` | 16.5 KB | 6.8 KB | 1 | 1.4 M |
+| `wc44.js` | 13.6 KB | 5.6 KB | 1 | 1.1 M |
+| `wc44.js` and `qr.js` | 16.5 KB | 7.0 KB | 1 | 1.4 M |
 
 Measured 2026-12-14 with `make size`: esbuild, minified, then gzip at level 9; 1 KB is 1,024 bytes. Gas is the gzipped size at 200 gas a byte, the code deposit alone. The official figure is the client with no interface; the modal usually shipped with it is extra.
 
@@ -28,7 +28,7 @@ The difference is scope, not compression. The official client is both sides of t
 |:---|:---|:---|
 | `pre-mvp` | `0.0.0` | no external audit |
 
-Not published. The library is the prototype it was proven with, moved here unchanged; its interface will change. It will be served at `wc44.dnzn.dev`.
+Not published. The library is written in strict TypeScript behind ports; its interface is not settled and will change. It will be served at `wc44.dnzn.dev`.
 
 **Alpha software is alpha, act accordingly.**
 
@@ -36,8 +36,10 @@ Not published. The library is the prototype it was proven with, moved here uncha
 
 | PATH | WHAT |
 |:---|:---|
-| `src/wc44.js` | The library: `createWallet()` over browser wallets and the relay, and `createWalletLink()`, the relay client by itself |
-| `src/qr.js` | The QR code for a pairing link, as an optional module |
+| `src/index.ts` | What a page imports: `createWallet()` over browser wallets and the relay, and `createWalletLink()`, the relay client by itself. Builds to `dist/wc44.js` |
+| `src/core/` | The protocol, with no I/O of its own: the relay client, the envelope and its cipher, the relay sign-in, and `ports.ts`, everything it reaches outside for |
+| `src/core/qr.ts` | The QR code for a pairing link, a module of its own. Builds to `dist/qr.js` |
+| `src/adapters/` | What stands behind each port: WebSocket, WebCrypto, `localStorage`, EIP-6963 discovery, and the in-memory ones the tests run on |
 | `demo/index.html` | The dev wallet: connect, sign, send, and a log of everything that passes |
 
 ## Development
@@ -46,9 +48,10 @@ Not published. The library is the prototype it was proven with, moved here uncha
 
 ```bash
 make init           # Initialize the development environment (devbox, git hooks)
-make serve          # The dev wallet on http://localhost:4400/
-make check          # Everything a PR must pass: make test and make e2e
-make size           # Minified and gzipped size of each module
+make build          # dist/wc44.js and dist/qr.js
+make serve          # The dev wallet on http://localhost:4400/, from the build
+make check          # Everything a PR must pass: make test (typecheck first) and make e2e
+make size           # Minified and gzipped size of each module; fails past one chunk
 make help           # List every command
 ```
 
