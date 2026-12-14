@@ -38,6 +38,8 @@ export interface Keypair { pub: string; priv: string }
 /** The primitives the relay path needs that a page cannot be assumed to have: X25519, Ed25519,
     HKDF and SHA-256. The envelope's ChaCha20-Poly1305 is not here; the core carries its own. */
 export interface Cryptography {
+  /** Whether this adapter has X25519 and Ed25519 here. Asked before anything else is. */
+  available(): Promise<boolean>;
   sha256(data: Bytes): Promise<Bytes>;
   agreementKey(): Promise<Keypair>;
   /** What two X25519 keys agree on, through HKDF-SHA256 with no salt and no info, as hex. */

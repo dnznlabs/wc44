@@ -26,6 +26,8 @@ export interface Session {
   expiry?: number | undefined;
 }
 
+export interface Capabilities { relay: boolean }
+
 export interface Ask { method: string; params?: unknown; chain?: number | undefined }
 
 /** `id` is there so a page can match a `result` event after a reload. Only the relay gives one. */
@@ -62,6 +64,9 @@ export interface LinkPorts { store: Store; transport: Transport; clock: Clock; c
 export interface WalletLink {
   on<K extends keyof LinkEvents>(name: K, f: (v: LinkEvents[K]) => void): void;
   session(): Session | null;
+  /** What this browser can do, to be read before offering it: `relay` is false where the
+      cryptography the relay needs is missing, and `connect()` would be refused. */
+  capabilities(): Promise<Capabilities>;
   /** Picks up whatever a reload interrupted. Call once at load and again when the page becomes
       visible; resolves to the session, or null. */
   resume(): Promise<Session | null>;
@@ -245,6 +250,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   return {
     on,
     session: view,
+    capabilities: async () => ({ relay: await crypto.available() }),
     async resume() {
       const t = secs();
       if (st.session && st.session.expiry && st.session.expiry < t) st.session = null;
@@ -254,6 +260,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       return view();
     },
     async connect() {
+      if (!await crypto.available()) throw new Error('this browser cannot reach a wallet by relay');
       const key = hex(random(32)), topic = hex(await crypto.sha256(unhex(key))), kp = await crypto.agreementKey(), id = payloadId();
       const expiry = secs() + 300;
       st.pending = { id, topic, key, priv: kp.priv, pub: kp.pub, expiry }; st.session = null; st.reqs = {}; save();

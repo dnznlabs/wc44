@@ -190,3 +190,34 @@ test('a wallet that announces itself after the first ask is passed on to whoever
 test('with no window there are no wallets', () => {
   assert.deepEqual(createBrowserWallets(null).list(), []);
 });
+
+test('with no curve cryptography the relay is reported unavailable before any connect, and a browser wallet still connects', async () => {
+  const { p } = provider();
+  const relay = createMemoryRelay();
+  const wallet = composeWallet(OPTS, { store: createMemoryStore(), transport: relay.transport, clock: createSystemClock(), wallets: createMemoryWallets([ext(p)]), ...CRYPTO, crypto: { ...CRYPTO.crypto, available: async () => false } });
+
+  const can = await wallet.capabilities();
+  const { approval } = await wallet.connect('example.fake');
+  const session = await approval;
+
+  assert.deepEqual(can, { relay: false });
+  assert.deepEqual(session.accounts, [ADDR]);
+  await assert.rejects(wallet.connect(), /cannot reach a wallet by relay/);
+  assert.deepEqual(relay.urls, []);
+});
+
+test('WebCrypto with both curves reports the relay available', async () => {
+  const { wallet } = setup();
+
+  assert.deepEqual(await wallet.capabilities(), { relay: true });
+});
+
+test('WebCrypto whose key generation refuses a curve reports the relay unavailable', async t => {
+  const real = crypto.subtle.generateKey;
+  t.after(() => { crypto.subtle.generateKey = real; });
+  crypto.subtle.generateKey = ((a: { name: string }, ...rest: unknown[]) => (a.name === 'Ed25519' ? Promise.reject(new Error('NotSupportedError')) : (real as (...x: unknown[]) => unknown).call(crypto.subtle, a, ...rest))) as typeof real;
+
+  const can = await createWebCrypto().available();
+
+  assert.equal(can, false);
+});

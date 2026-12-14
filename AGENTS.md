@@ -14,7 +14,7 @@ A wallet-connection library for on-chain dapps: browser wallets by EIP-6963 and 
 - `demo/index.html` — the dev wallet page. `tools/serve.ts` serves it and the packed library from a fixed table of paths.
 - `npm/` — the package `@dnzn/wc44`: its own `package.json` and `README.md`, with `lib/` built into it (`wc44.js`, `qr.js`, a `.d.ts` beside each, and `types/`).
 - `tools/` — `build.ts` (esbuild and declarations to `npm/lib/`, then `npm pack ./npm` unpacked into `node_modules/@dnzn/wc44`), `serve.ts`, `size.ts`.
-- `test/*.test.ts` — unit tests through the memory adapters, with the official client's own libraries as the reference for the cipher, the key agreement and the sign-in; `interop.test.ts`, the packed library as the dapp, imported as `@dnzn/wc44`, against the official `@walletconnect/sign-client` as the wallet over `test/relay.ts`, a stand-in relay on a real socket; the QR code read back by `jsqr`. `pack.test.ts`, what the tarball lists and exports; `fixtures/consumer.ts`, a consumer of both entry points, typechecked only. `test/e2e/` — the dev wallet in Chromium, on the packed library.
+- `test/*.test.ts` — unit tests through the memory adapters, with the official client's own libraries as the reference for the cipher, the key agreement and the sign-in; `interop.test.ts`, the packed library as the dapp, imported as `@dnzn/wc44`, against the official `@walletconnect/sign-client` as the wallet over `test/relay.ts`, a stand-in relay on a real socket; the QR code read back by `jsqr`. `pack.test.ts`, what the tarball lists and exports; `fixtures/consumer.ts`, a consumer of both entry points, typechecked only. `test/e2e/` — in Chromium, on the packed library: `page.e2e.ts` the dev wallet, `standalone.e2e.ts` a blank page using the API alone, with and without the curves.
 - `mk/*.mk` make targets, `procs/*.yml` the `make serve` processes.
 
 ## Commands
@@ -36,7 +36,7 @@ A wallet-connection library for on-chain dapps: browser wallets by EIP-6963 and 
 
 ## Gotchas
 
-- **WebCrypto's Ed25519 and X25519 exist only in a secure context**, so the relay path works on `localhost` and over https and nowhere else. A phone on the LAN address gets nothing.
+- **WebCrypto's Ed25519 and X25519 exist only in a secure context**, so the relay path works on `localhost` and over https and nowhere else; there, and on a browser below the floor, `capabilities()` gives `relay: false` and `connect()` with no id is refused (#3: a floor, no fallback curves). A phone on the LAN address gets nothing.
 - **The official client, with its request queue on, handles one inbound request twice when its verify lookup is slow**, and then blocks. The tests set `signConfig: { disableRequestQueue: true }` on the wallet side for that reason; it is not a defect in this library.
 - **The QR code uses one fixed mask** instead of choosing the best of eight. It is valid and reads back at every size tested; it is the first thing to change if a camera struggles.
 - **Three tsconfigs are typechecked, because Node and a page have different globals**: `tsconfig.json` (core, the memory adapters, tools, unit tests), `tsconfig.dom.json` (`src/index.ts` and through it the browser adapters), `tsconfig.e2e.json`. The core is checked under both, so it names no type only one of them has: `CryptoKey` is a type in the DOM's library and a value in Node's.

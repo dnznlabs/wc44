@@ -1,7 +1,7 @@
 // One wallet, however it is reached: a wallet in the browser is used directly, any other through
 // the relay, by a link on a phone or a code to scan on a desktop.
 import { createEmitter, type Emitter } from './emitter.ts';
-import { type Ask, type Asked, composeWalletLink, type LinkEvents, type LinkOptions, type LinkPorts, type Session, type WalletLink } from './link.ts';
+import { type Ask, type Asked, type Capabilities, composeWalletLink, type LinkEvents, type LinkOptions, type LinkPorts, type Session, type WalletLink } from './link.ts';
 import type { BrowserWallet, WalletSource } from './ports.ts';
 
 export interface WalletInfo { id: string; name: string; icon: string | null }
@@ -15,6 +15,8 @@ export interface Wallet {
   /** Wallets in this browser. More may arrive: listen for `wallets`. */
   wallets(): WalletInfo[];
   session(): Session | null;
+  /** `relay` is false where only a wallet in the browser can be used. */
+  capabilities(): Promise<Capabilities>;
   /** `'relay'`, a browser wallet's id, or null when nothing is connected. */
   via(): string | null;
   /** With a wallet's `id`, asks that wallet in the browser. With none, starts a relay pairing and
@@ -78,6 +80,7 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
     on,
     wallets: list,
     session: () => { const a = active(); return a ? a.session() : null; },
+    capabilities: relay.capabilities,
     via: () => rec.via,
     async connect(id) {
       if (id) {
