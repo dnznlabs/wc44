@@ -1,0 +1,65 @@
+# What a push must pass: the whole-tree secret scan, the interop tests, and the dev wallet in a browser.
+# Offline: the relay in every test is the stand-in.
+name: ci
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  pull_request:
+    paths-ignore: ["**.md"]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: jetify-com/devbox-install-action@v0.15.0
+        with:
+          devbox-version: 0.22.0
+          enable-cache: true
+
+      - name: Secret scan, whole tree
+        shell: bash
+        run: |
+          set -eo pipefail
+          devbox run -- pre-commit run betterleaks-tree --hook-stage manual --all-files --verbose \
+            2>&1 | tee "$RUNNER_TEMP/scan.log"
+          grep -Eq 'scanned ~[1-9][0-9]{4,} bytes' "$RUNNER_TEMP/scan.log"
+
+      - name: Install dependencies
+        run: devbox run -- npm ci
+
+      - name: Install the browser
+        run: devbox run -- npx playwright-core install --with-deps chromium-headless-shell
+
+      - name: Interop and QR tests
+        run: devbox run -- make test
+
+      - name: The dev wallet in a browser
+        run: devbox run -- make e2e
+
+      # The no-runtime-dependency claim, checked: only the root line.
+      - name: No runtime dependencies, and what the library weighs
+        shell: bash
+        run: |
+          set -eo pipefail
+          test "$(devbox run -- npm ls --omit=dev --parseable | wc -l)" -eq 1
+          devbox run -- make size
+
+      - name: The working tree is unchanged
+        shell: bash
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            git status --porcelain
+            git diff
+            exit 1
+          fi
