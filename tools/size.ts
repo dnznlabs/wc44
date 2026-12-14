@@ -1,11 +1,11 @@
-// What a page pays for the library: each built module, then gzipped, in bytes. The last line is the
+// What a page pays for the library: each module of the packed library, then gzipped, in bytes. The last line is the
 // official client bundled the same way, which is the comparison the README makes.
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 
 const row = (name: string, text: string, note = '') => console.log(name.padEnd(10), String(text.length).padStart(7), 'minified', String(gzipSync(text, { level: 9 }).length).padStart(6), 'gzipped', note);
-const out = process.env['WC44_OUT'] ?? 'dist';
+const out = 'node_modules/@dnzn/wc44/lib';
 let all = '';
 for (const name of ['wc44.js', 'qr.js']) { const text = readFileSync(`${out}/${name}`, 'utf8'); all += text; row(name, text); }
 row('together', all);

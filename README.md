@@ -36,10 +36,11 @@ Not published. The library is written in strict TypeScript behind ports; its int
 
 | PATH | WHAT |
 |:---|:---|
-| `src/index.ts` | What a page imports: `createWallet()` over browser wallets and the relay, and `createWalletLink()`, the relay client by itself. Builds to `dist/wc44.js` |
+| `src/index.ts` | What a page imports: `createWallet()` over browser wallets and the relay, and `createWalletLink()`, the relay client by itself. Packed as `@dnzn/wc44` |
 | `src/core/` | The protocol, with no I/O of its own: the relay client, the envelope and its cipher, the relay sign-in, and `ports.ts`, everything it reaches outside for |
-| `src/core/qr.ts` | The QR code for a pairing link, a module of its own. Builds to `dist/qr.js` |
+| `src/core/qr.ts` | The QR code for a pairing link, a module of its own. Packed as `@dnzn/wc44/qr` |
 | `src/adapters/` | What stands behind each port: WebSocket, WebCrypto, `localStorage`, EIP-6963 discovery, and the in-memory ones the tests run on |
+| `npm/` | The npm package `@dnzn/wc44`: its manifest and README, with `lib/` built into it. Not published |
 | `demo/index.html` | The dev wallet: connect, sign, send, and a log of everything that passes |
 
 ## Development
@@ -48,8 +49,8 @@ Not published. The library is written in strict TypeScript behind ports; its int
 
 ```bash
 make init           # Initialize the development environment (devbox, git hooks)
-make build          # dist/wc44.js and dist/qr.js
-make serve          # The dev wallet on http://localhost:4400/, from the build
+make build          # The npm package: built into npm/lib/, packed, and installed from the tarball
+make serve          # The dev wallet on http://localhost:4400/, on the packed library
 make check          # Everything a PR must pass: make test (typecheck first) and make e2e
 make size           # Minified and gzipped size of each module; fails past one chunk
 make help           # List every command

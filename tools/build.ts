@@ -1,9 +1,42 @@
-// Builds the two modules a page loads: dist/wc44.js, the library, and dist/qr.js, the QR code,
-// which is separate so a page that draws none does not pay for it.   WC44_OUT (dist)
+// Builds the npm package and installs it where the repository's own programs import it from.
+//   node tools/build.ts
+// npm/lib/ gets the two modules a page loads, minified, since they are what a contract stores:
+// wc44.js, the library, and qr.js, the QR code, separate so a page that draws none does not pay for
+// it; and their types. The package is then packed as npm would pack it and unpacked into
+// node_modules/@dnzn/wc44, so the tests, the dev wallet and `make size` all read the tarball's
+// files and not the build's.
+import { execFileSync } from 'node:child_process';
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 
+process.chdir(`${import.meta.dirname}/..`);
+const out = 'npm/lib', tmp = '.tmp/pack', installed = 'node_modules/@dnzn/wc44';
+
+await rm(out, { recursive: true, force: true });
 await build({
+  absWorkingDir: process.cwd(),
   entryPoints: { wc44: 'src/index.ts', qr: 'src/core/qr.ts' },
-  outdir: process.env['WC44_OUT'] ?? 'dist',
-  bundle: true, minify: true, format: 'esm', target: 'es2022', logLevel: 'warning',
+  outdir: out,
+  bundle: true, minify: true, format: 'esm', target: 'es2022', legalComments: 'none', logLevel: 'warning',
 });
+// npm packs a licence only from the package's own directory.
+await copyFile('LICENSE', 'npm/LICENSE');
+
+/* The sources import with `.ts`, which Node runs directly, and the compiler copies that specifier
+   into a declaration file unchanged, where a consumer's compiler finds no such file. */
+execFileSync('npx', ['tsc', '-p', 'tsconfig.lib.json'], { stdio: 'inherit' });
+const types = `${out}/types`;
+for (const name of await readdir(types, { recursive: true })) {
+  if (!name.endsWith('.d.ts')) continue;
+  const text = await readFile(`${types}/${name}`, 'utf8');
+  await writeFile(`${types}/${name}`, text.replace(/(from ["']\.{1,2}\/[^"']+)\.ts(["'])/g, '$1.js$2'));
+}
+// A declaration beside each module, under the module's own name.
+await writeFile(`${out}/wc44.d.ts`, "export * from './types/index.js';\n");
+await writeFile(`${out}/qr.d.ts`, "export * from './types/core/qr.js';\n");
+
+await rm(tmp, { recursive: true, force: true }); await mkdir(tmp, { recursive: true });
+const [packed] = JSON.parse(execFileSync('npm', ['pack', './npm', '--json', '--pack-destination', tmp], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })) as [{ filename: string }];
+await rm(installed, { recursive: true, force: true }); await mkdir(installed, { recursive: true });
+execFileSync('tar', ['-xzf', `${tmp}/${packed.filename}`, '-C', installed, '--strip-components=1']);
+console.log(`built ${out}/, packed ${tmp}/${packed.filename}, installed ${installed}/`);
