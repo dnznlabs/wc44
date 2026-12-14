@@ -221,3 +221,40 @@ test('WebCrypto whose key generation refuses a curve reports the relay unavailab
 
   assert.equal(can, false);
 });
+
+test('disconnect withdraws the site\'s permission from a wallet in the browser, once', async () => {
+  const { p, calls, fire } = provider();
+  const { wallet } = setup([ext(p)]);
+  await (await wallet.connect('example.fake')).approval;
+  let gone = 0; wallet.on('disconnect', () => gone++);
+
+  await wallet.disconnect();
+  fire('accountsChanged', []);
+
+  assert.equal(calls.at(-1), 'wallet_revokePermissions');
+  assert.equal(wallet.session(), null); assert.equal(gone, 1);
+});
+
+test('a wallet in the browser that cannot withdraw a permission is still forgotten', async () => {
+  const { p } = provider();
+  const refusing: Provider = { ...p, request: a => (a.method === 'wallet_revokePermissions' ? Promise.reject(Object.assign(new Error('unsupported'), { code: -32601 })) : p.request(a)) };
+  const { wallet } = setup([ext(refusing)]);
+  await (await wallet.connect('example.fake')).approval;
+  let gone = 0; wallet.on('disconnect', () => gone++);
+
+  await wallet.disconnect();
+
+  assert.equal(wallet.session(), null); assert.equal(wallet.via(), null); assert.equal(gone, 1);
+});
+
+test('a wallet in the browser that never answers the withdrawal does not hold up the disconnect', async () => {
+  const { p } = provider();
+  const silent: Provider = { ...p, request: a => (a.method === 'wallet_revokePermissions' ? new Promise(() => {}) : p.request(a)) };
+  const { wallet } = setup([ext(silent)]);
+  await (await wallet.connect('example.fake')).approval;
+  let gone = 0; wallet.on('disconnect', () => gone++);
+
+  await wallet.disconnect();
+
+  assert.equal(wallet.session(), null); assert.equal(wallet.via(), null); assert.equal(gone, 1);
+});
