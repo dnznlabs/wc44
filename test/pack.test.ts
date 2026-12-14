@@ -21,6 +21,12 @@ test('exports names both entry points, each with its types', () => {
   assert.deepEqual(manifest.exports, { '.': { types: './lib/wc44.d.ts', default: './lib/wc44.js' }, './qr': { types: './lib/qr.d.ts', default: './lib/qr.js' } });
 });
 
+/* `npm pack` ignores the flag and `npm publish` obeys it. The pull request that publishes removes
+   it on purpose. */
+test('the package cannot be published as it stands', () => {
+  assert.equal(manifest.private, true);
+});
+
 test('the package depends on nothing at run time', () => {
   for (const k of ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies']) assert.equal(manifest[k], undefined, k);
 });
