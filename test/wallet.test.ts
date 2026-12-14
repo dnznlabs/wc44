@@ -246,3 +246,15 @@ test('a wallet in the browser that cannot withdraw a permission is still forgott
 
   assert.equal(wallet.session(), null); assert.equal(wallet.via(), null); assert.equal(gone, 1);
 });
+
+test('a wallet in the browser that never answers the withdrawal does not hold up the disconnect', async () => {
+  const { p } = provider();
+  const silent: Provider = { ...p, request: a => (a.method === 'wallet_revokePermissions' ? new Promise(() => {}) : p.request(a)) };
+  const { wallet } = setup([ext(silent)]);
+  await (await wallet.connect('example.fake')).approval;
+  let gone = 0; wallet.on('disconnect', () => gone++);
+
+  await wallet.disconnect();
+
+  assert.equal(wallet.session(), null); assert.equal(wallet.via(), null); assert.equal(gone, 1);
+});
