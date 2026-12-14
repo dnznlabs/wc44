@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.dom.json",
+  "compilerOptions": { "noEmit": false, "declaration": true, "emitDeclarationOnly": true, "outDir": "npm/lib/types", "rootDir": "src" },
+  "include": ["src/index.ts", "src/core/qr.ts"],
+  "exclude": []
+}

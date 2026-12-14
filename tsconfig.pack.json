@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "lib": ["es2024"], "types": [], "skipLibCheck": false },
+  "include": ["test/fixtures/consumer.ts"],
+  "exclude": []
+}

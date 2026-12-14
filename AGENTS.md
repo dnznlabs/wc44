@@ -11,14 +11,15 @@ A wallet-connection library for on-chain dapps: browser wallets by EIP-6963 and 
 - `src/core/` — the protocol, with no I/O: `link.ts` is `composeWalletLink()`, the relay client (pairing, session, requests); `wallet.ts` is `composeWallet()`, the front that adds browser wallets; `envelope.ts` and `cipher.ts` the message envelope and its ChaCha20-Poly1305; `jwt.ts` the relay sign-in; `qr.ts` the QR code, a build entry of its own. `ports.ts` is every port: `Store`, `Transport` and `Socket`, `Clock`, `Random`, `Cryptography`, `WalletSource`.
 - `src/adapters/` — `socket/websocket.ts` and `socket/memory.ts` (a relay in one process, with a `peer()` a test plays the wallet through); `store/local.ts` and `store/memory.ts`; `crypto/webcrypto.ts` (also the randomness); `wallets/eip6963.ts` and `wallets/memory.ts`; `clock/system.ts` and `clock/memory.ts`.
 - `src/index.ts` — what a page imports: `createWallet()` and `createWalletLink()`, which are the two `compose` functions with a browser's adapters filled in, plus `createLocalStore()` and the types. A name is exported when a page needs it.
-- `demo/index.html` — the dev wallet page. `tools/serve.ts` serves it and `dist/` from a fixed table of paths.
-- `tools/` — `build.ts` (esbuild, to `dist/`), `serve.ts`, `size.ts`.
-- `test/*.test.ts` — unit tests through the memory adapters, with the official client's own libraries as the reference for the cipher, the key agreement and the sign-in; `interop.test.ts`, the library as the dapp against the official `@walletconnect/sign-client` as the wallet over `test/relay.ts`, a stand-in relay on a real socket; the QR code read back by `jsqr`. `test/e2e/` — the dev wallet in Chromium, on the build.
+- `demo/index.html` — the dev wallet page. `tools/serve.ts` serves it and the packed library from a fixed table of paths.
+- `npm/` — the published package `@dnzn/wc44`: its own `package.json` and `README.md`, with `lib/` built into it (`wc44.js`, `qr.js`, a `.d.ts` beside each, and `types/`).
+- `tools/` — `build.ts` (esbuild and declarations to `npm/lib/`, then `npm pack ./npm` unpacked into `node_modules/@dnzn/wc44`), `serve.ts`, `size.ts`.
+- `test/*.test.ts` — unit tests through the memory adapters, with the official client's own libraries as the reference for the cipher, the key agreement and the sign-in; `interop.test.ts`, the packed library as the dapp, imported as `@dnzn/wc44`, against the official `@walletconnect/sign-client` as the wallet over `test/relay.ts`, a stand-in relay on a real socket; the QR code read back by `jsqr`. `pack.test.ts`, what the tarball lists and exports; `fixtures/consumer.ts`, a consumer of both entry points, typechecked only. `test/e2e/` — the dev wallet in Chromium, on the packed library.
 - `mk/*.mk` make targets, `procs/*.yml` the `make serve` processes.
 
 ## Commands
 
-`make check` is what a PR must pass: `make test` (three strict typechecks, then the unit and interop tests) and `make e2e` (builds first). `make size` prints each built module minified and gzipped, and fails when the two together pass 24,000 B gzipped, one chunk. Run through `devbox run --`.
+`make check` is what a PR must pass: `make test` (the package built and installed, four strict typechecks, then the unit and interop tests) and `make e2e` (builds first). `make size` prints each built module minified and gzipped, and fails when the two together pass 24,000 B gzipped, one chunk. Run through `devbox run --`.
 
 `RELAY=wss://relay.walletconnect.org PROJECT=<reown project id> node test/interop.test.ts` runs the interop checks through the real relay. It is not part of `make check`: CI is offline.
 
@@ -40,7 +41,9 @@ A wallet-connection library for on-chain dapps: browser wallets by EIP-6963 and 
 - **The QR code uses one fixed mask** instead of choosing the best of eight. It is valid and reads back at every size tested; it is the first thing to change if a camera struggles.
 - **Three tsconfigs are typechecked, because Node and a page have different globals**: `tsconfig.json` (core, the memory adapters, tools, unit tests), `tsconfig.dom.json` (`src/index.ts` and through it the browser adapters), `tsconfig.e2e.json`. The core is checked under both, so it names no type only one of them has: `CryptoKey` is a type in the DOM's library and a value in Node's.
 - **The memory relay answers a subscribe before it hands over what it held**, and knows a client by the `iss` of its sign-in, as the real relay does. A test that publishes as the wallet uses `relay.peer()`, never a second client.
-- **`make serve` and `make e2e` serve `dist/`**, so a change under `src/` is not on the page until the next `make build`; both targets build first.
+- **Everything outside the unit tests runs the tarball, not the source.** `make build` packs `npm/` and unpacks it into `node_modules/@dnzn/wc44`; `test/interop.test.ts` imports it by name, and `make serve`, `make e2e` and `make size` read its `lib/`. So a change under `src/` is not on the page until the next `make build`; every target that needs it builds first. `npm ci` removes the installed copy, and with it in place `npm ls` lists it as extraneous, which is why CI counts dependencies before the build.
+- **The package is the `npm/` directory**, packed by naming it: `npm pack ./npm`. With no directory npm packs the repository root, which stays `private`.
+- **`tsconfig.pack.json` typechecks `test/fixtures/consumer.ts` against the installed package with no Node types, no DOM and `skipLibCheck` off**, so a global leaking into a declaration fails there. `Bytes` lives in `ports.ts` for that reason. `tsconfig.lib.json` only emits the declarations.
 - **`make e2e` takes `WC44_CHROMIUM=<binary>`** for a machine where Playwright's own Chromium cannot launch. Measured 2026-12-14 on the development VM: `chrome-headless-shell` 1255 exits 127 on a missing `libnspr4.so`.
 
 - Run anything longer than one command through devbox as a script file:
