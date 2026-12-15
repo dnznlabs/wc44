@@ -14,9 +14,9 @@ A page stored on chain pays for every byte it loads, and so does everyone who de
 |:---|---:|---:|---:|---:|
 | `@walletconnect/sign-client` 2.26.1 | 440.1 KB | 133.6 KB | 6 | 27.4 M |
 | `wc44.js` | 15.0 KB | 6.2 KB | 1 | 1.3 M |
-| `wc44.js` and `qr.js` | 18.0 KB | 7.6 KB | 1 | 1.6 M |
+| `wc44.js` and `qr.js` | 17.9 KB | 7.6 KB | 1 | 1.6 M |
 
-Measured 2026-12-14 with `make size`: esbuild, minified, then gzip at level 9; 1 KB is 1,024 bytes. Gas is the gzipped size at 200 gas a byte, the code deposit alone. The official figure is the client with no interface; the modal usually shipped with it is extra.
+Measured 2026-12-15 with `make size`: esbuild, minified, then gzip at level 9; 1 KB is 1,024 bytes. Gas is the gzipped size at 200 gas a byte, the code deposit alone. The official figure is the client with no interface; the modal usually shipped with it is extra.
 
 The difference is scope, not compression. The official client is both sides of the protocol, the wallet's and the dapp's, for every chain family, with its own storage, logging, telemetry and sign-in layers, and it bundles its own elliptic-curve and cipher code. wc44 is the dapp's side for EVM chains only, and uses the browser's own cryptography. The alternative most on-chain pages take today is to support only the wallet in the browser, which on a phone means opening the page inside a wallet app. wc44 exists so that a page can stay where it was opened and still fit in one contract.
 
@@ -29,6 +29,8 @@ The difference is scope, not compression. The official client is both sides of t
 | `pre-mvp` | `0.0.0` | no external audit |
 
 Not published. The library is written in strict TypeScript behind ports; its interface is not settled and will change. It will be served at `wc44.dnzn.dev`.
+
+Tried on real devices, 2026-12-15 ([#18](https://github.com/dnznlabs/wc44/issues/18)): MetaMask, Trust, Rainbow and Tangem connect over the relay. Coinbase Wallet does not: it takes a pairing by neither its camera nor its link, so the library offers no link for it.
 
 **Alpha software is alpha, act accordingly.**
 

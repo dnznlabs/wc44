@@ -328,9 +328,9 @@ test('a link for each well-known wallet carries the pairing, and the last is the
 
   const links = link.links('wc:abc@2?x=1&y=2');
 
-  assert.deepEqual(links.map(l => l.name), ['MetaMask', 'Trust', 'Rainbow', 'Coinbase', 'Any wallet']);
+  assert.deepEqual(links.map(l => l.name), ['MetaMask', 'Trust', 'Rainbow', 'Any wallet']);
   assert.equal(links[0]!.href, 'https://metamask.app.link/wc?uri=wc%3Aabc%402%3Fx%3D1%26y%3D2');
-  assert.equal(links[4]!.href, 'wc:abc@2?x=1&y=2');
+  assert.equal(links[3]!.href, 'wc:abc@2?x=1&y=2');
 });
 
 test('a pairing, a request and a disconnect open no socket: WebSocket is a stub that throws', async () => {
