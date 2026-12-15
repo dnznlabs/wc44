@@ -33,6 +33,11 @@ A default that stood, recorded as a default and not as a ruling:
 
 6. **Ed25519 and X25519 on older browsers: a stated floor, not a fallback.** [#3](https://github.com/dnznlabs/wc44/issues/3). The relay path needs WebCrypto's Ed25519 and X25519 (Safari 17, Chrome 137, Firefox 130, in a secure context). Below that, the crypto port reports the curves missing, `capabilities()` gives `relay: false` before anything is offered, a relay `connect()` is refused in plain words without opening a socket, and browser wallets keep working. Stood 2026-12-14, when #12 merged built on it, with no ruling given and the default stated in that PR's review. The issue named no deadline, which the five-line form requires. Rejected: a pure-JavaScript fallback adapter, which costs a second implementation of two curves and is estimated, not measured, at about the library's own size. It stays possible as an adapter behind the same port if a device in M01's matrix fails on the floor.
 
+Ruled by Denizen in Claude Code on 2026-12-15 and written on [#18](https://github.com/dnznlabs/wc44/issues/18), from M01's device matrix:
+
+7. **Coinbase Wallet is not offered.** It takes a pairing by neither its camera nor its link ([#19](https://github.com/dnznlabs/wc44/issues/19)), so the library carries no link for it. Rejected: looking for a route that connects.
+8. **The Android Studio emulator stands in for a real Android phone in M01's criterion 8.** The matrix ran on an iPhone and the emulator, and their failures were the same.
+
 ## Findings carried forward
 
 - **The QR code uses one fixed mask** instead of the best of eight (`AGENTS.md` § Gotchas). It is valid and reads back at every size tested. It stays as it is unless a camera in M01's device matrix fails to read it, which would make choosing among the eight M02's work.
