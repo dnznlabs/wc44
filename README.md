@@ -30,7 +30,7 @@ The difference is scope, not compression. The official client is both sides of t
 
 Not published. The library is written in strict TypeScript behind ports; its interface is not settled and will change. It will be served at `wc44.dnzn.dev`.
 
-Tried on real devices, 2026-12-15 ([#18](https://github.com/dnznlabs/wc44/issues/18)): MetaMask, Trust, Rainbow and Tangem connect over the relay. Coinbase Wallet does not: it takes a pairing by neither its camera nor its link, so the library offers no link for it.
+Tried 2026-12-15 on an iPhone and the Android emulator ([#18](https://github.com/dnznlabs/wc44/issues/18)): MetaMask and Rainbow connect by QR code and by link, Trust and Tangem by QR code. Trust's link opens its website instead of the app ([#20](https://github.com/dnznlabs/wc44/issues/20)). Coinbase Wallet takes a pairing by neither its camera nor its link, so the library offers no link for it.
 
 **Alpha software is alpha, act accordingly.**
 
