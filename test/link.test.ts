@@ -217,10 +217,20 @@ for (const scheme of ['javascript:', 'JavaScript:', '  javascript:', 'java\tscri
   });
 }
 
-test('wake prefers the https link and passes a wallet\'s own scheme', async () => {
+test('wake prefers a wallet\'s own scheme to its https link', async () => {
   const { link, relay } = setup();
   const { uri, approval } = await link.connect();
   wallet(relay, uri, () => null, { metadata: { redirect: { native: 'hand://', universal: 'https://wallet.example/wc' } } });
+
+  await approval;
+
+  assert.equal(link.wake(), 'hand://');
+});
+
+test('wake falls back to the https link when the wallet names no scheme', async () => {
+  const { link, relay } = setup();
+  const { uri, approval } = await link.connect();
+  wallet(relay, uri, () => null, { metadata: { redirect: { universal: 'https://wallet.example/wc' } } });
 
   await approval;
 
@@ -330,6 +340,7 @@ test('a link for each well-known wallet carries the pairing, and the last is the
 
   assert.deepEqual(links.map(l => l.name), ['MetaMask', 'Trust', 'Rainbow', 'Any wallet']);
   assert.equal(links[0]!.href, 'https://metamask.app.link/wc?uri=wc%3Aabc%402%3Fx%3D1%26y%3D2');
+  assert.equal(links[1]!.href, 'trust://wc?uri=wc%3Aabc%402%3Fx%3D1%26y%3D2');
   assert.equal(links[3]!.href, 'wc:abc@2?x=1&y=2');
 });
 

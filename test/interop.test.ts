@@ -50,7 +50,7 @@ assert.match(uri, /^wc:[0-9a-f]{64}@2\?expiryTimestamp=\d+&relay-protocol=irn&sy
 await wallet.pair({ uri });
 const session = await approval;
 assert.deepEqual(session.accounts, [ADDR]); assert.deepEqual(session.chains, [1, 8453]); assert.equal(session.chain, 1);
-assert.equal(session.wallet.name, 'Test Wallet'); assert.equal(dapp.wake(), 'https://wallet.example/app');
+assert.equal(session.wallet.name, 'Test Wallet'); assert.equal(dapp.wake(), 'testwallet://');
 assert.equal(proposals[0].params.proposer.metadata.name, 'wc44 test');
 step('the official wallet reads the proposal, approves, and the session settles');
 await new Promise(r => setTimeout(r, 300));
