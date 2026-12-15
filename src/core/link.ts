@@ -96,9 +96,10 @@ interface Waiter { resolve(v: unknown): void; reject(e: Error): void }
    relay hands them back. */
 const INBOUND: { [method: string]: [tag: number, ttl: number] } = { wc_sessionSettle: [1103, 300], wc_sessionUpdate: [1105, 86400], wc_sessionExtend: [1107, 86400], wc_sessionEvent: [1111, 300], wc_sessionDelete: [1113, 86400], wc_sessionPing: [1115, 86400] };
 const METHODS = ['eth_sendTransaction', 'personal_sign', 'eth_signTypedData_v4', 'wallet_switchEthereumChain', 'wallet_addEthereumChain'];
+/* No Coinbase Wallet: it takes a pairing by neither its camera nor its link (#19). */
 const WALLETS = [
   ['MetaMask', 'https://metamask.app.link/wc?uri='], ['Trust', 'https://link.trustwallet.com/wc?uri='],
-  ['Rainbow', 'https://rnbwapp.com/wc?uri='], ['Coinbase', 'https://go.cb-w.com/wc?uri='], ['Any wallet', ''],
+  ['Rainbow', 'https://rnbwapp.com/wc?uri='], ['Any wallet', ''],
 ] as const;
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
