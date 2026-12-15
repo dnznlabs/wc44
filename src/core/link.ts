@@ -74,7 +74,8 @@ export interface WalletLink {
   connect(): Promise<{ uri: string; approval: Promise<Session> }>;
   /** One link per well-known wallet that hands it the pairing; the last is the bare `wc:` URI. */
   links(uri: string): { name: string; href: string }[];
-  /** Where to send the user so the wallet comes to the front for an approval, if it said. */
+  /** Where to send the user so the wallet comes to the front for an approval, if it said. The
+      wallet's app scheme comes before its https link, which for Trust opens a website (#20). */
   wake(): string | null;
   request(q: Ask): Asked;
   /** Stops this client without ending the session: the stored record still resumes it. */
@@ -96,9 +97,9 @@ interface Waiter { resolve(v: unknown): void; reject(e: Error): void }
    relay hands them back. */
 const INBOUND: { [method: string]: [tag: number, ttl: number] } = { wc_sessionSettle: [1103, 300], wc_sessionUpdate: [1105, 86400], wc_sessionExtend: [1107, 86400], wc_sessionEvent: [1111, 300], wc_sessionDelete: [1113, 86400], wc_sessionPing: [1115, 86400] };
 const METHODS = ['eth_sendTransaction', 'personal_sign', 'eth_signTypedData_v4', 'wallet_switchEthereumChain', 'wallet_addEthereumChain'];
-/* No Coinbase Wallet: it takes a pairing by neither its camera nor its link (#19). */
+/* Trust by its app scheme: its https link opens its website, not the app (#20). No Coinbase Wallet: it takes a pairing by neither its camera nor its link (#19). */
 const WALLETS = [
-  ['MetaMask', 'https://metamask.app.link/wc?uri='], ['Trust', 'https://link.trustwallet.com/wc?uri='],
+  ['MetaMask', 'https://metamask.app.link/wc?uri='], ['Trust', 'trust://wc?uri='],
   ['Rainbow', 'https://rnbwapp.com/wc?uri='], ['Any wallet', ''],
 ] as const;
 
@@ -280,7 +281,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       return { uri: 'wc:' + topic + '@2?expiryTimestamp=' + expiry + '&relay-protocol=irn&symKey=' + key, approval: done };
     },
     links: uri => WALLETS.map(([name, base]) => ({ name, href: base ? base + encodeURIComponent(uri) : uri })),
-    wake() { const r = (st.session && st.session.peer && st.session.peer.redirect) || {}; return safeUrl(r.universal) || safeUrl(r.native) || null; },
+    wake() { const r = (st.session && st.session.peer && st.session.peer.redirect) || {}; return safeUrl(r.native) || safeUrl(r.universal) || null; },
     request({ method, params, chain }) {
       const s = st.session; if (!s || !s.settled) return Promise.reject(new Error('no wallet connected'));
       const id = payloadId(); st.reqs[id] = method; save();
