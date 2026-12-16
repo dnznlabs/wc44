@@ -60,7 +60,7 @@ make help           # List every command
 
 Reaching a wallet by relay needs a browser with Ed25519 and X25519 in WebCrypto: Safari 17, Chrome 137, Firefox 130, or later, on https or `localhost`. Below that, `capabilities()` says so before anything is offered, and a wallet in the browser still works.
 
-The dev wallet needs a Reown project ID to reach a phone wallet; it asks for one and keeps it in the browser. A wallet in the browser needs none. A phone reaches the page only over https, so serve it through a tunnel.
+The dev wallet needs a Reown project ID to reach a phone wallet; it asks for one and keeps it in the browser. To have it filled in on every device, put `export WC44_PROJECT_ID=<id>` in `.envrc.local`, which is not tracked, and restart `make serve`. A wallet in the browser needs none. A phone reaches the page only over https, so serve it through a tunnel.
 
 `make e2e` needs Playwright's Chromium: `make browsers` installs it.
 

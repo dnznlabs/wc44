@@ -31,7 +31,7 @@ A wallet-connection library for on-chain dapps: browser wallets by EIP-6963 and 
 - A new consumer calls `createWallet()` or `createWalletLink()`; a test calls `composeWallet()` or `composeWalletLink()` with the memory adapters.
 - Size is a feature: the library is meant to fit in a contract. A change that grows `make size` says by how much in its PR. A type costs nothing; a property name on a port does, because the minifier keeps it.
 - Tests do not check the library against itself where the official client's libraries can be the other side.
-- A Reown project ID is never written into a tracked file. The dev wallet takes it from its input or `?projectId=`.
+- A Reown project ID is never written into a tracked file. The dev wallet takes it from its input, from `?projectId=`, or from `WC44_PROJECT_ID` in the untracked `.envrc.local`, which `make serve` sources and `tools/serve.ts` hands the page at `/project-id`.
 - **What a wallet sends is hostile**, however well the envelope authenticates it: whoever scanned the code is the peer. `src/core/link.ts` keeps an account only as an address on a numbered chain, a chain only as a positive integer, metadata only as strings, and a redirect only with a scheme that cannot run script; `wake()` is the one way to the redirect. A new field read from a message gets its check where it is read.
 
 ## Gotchas

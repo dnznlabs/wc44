@@ -16,7 +16,9 @@ node_modules: package.json package-lock.json
 build: node_modules ## Build the npm package into npm/lib/, pack it, and install the tarball
 	node tools/build.ts
 
+# .envrc.local is sourced here because direnv loads it in an interactive shell only.
 serve: build ## Serve the dev wallet on localhost:$(WC44_PORT) under process-compose
+	@set -a; if [ -f .envrc.local ]; then . ./.envrc.local; fi; set +a; \
 	process-compose $(addprefix -f ,$(sort $(wildcard procs/*.yml))) up
 
 # After the build: the interop test and the consumer fixture import the installed tarball.
