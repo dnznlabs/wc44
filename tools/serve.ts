@@ -1,5 +1,5 @@
 // The dev host: the demo page and the packed library. WC44_PORT (4400), WC44_HOST (127.0.0.1).
-// WC44_PROJECT_ID, if set, is the dev wallet's default project ID, so it lives in no tracked file.
+// WC44_REOWN_PROJECT_ID, if set, is the dev wallet's default project ID, so it lives in no tracked file.
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 
@@ -11,7 +11,7 @@ const host = process.env['WC44_HOST'] ?? '127.0.0.1';
 const LIB = 'node_modules/@dnzn/wc44/lib/';
 const HTML = 'text/html; charset=utf-8', JS = 'text/javascript; charset=utf-8';
 // Served only in the shape of a project ID, so the variable cannot put anything else on the page.
-const projectId = /^[0-9a-f]{32}$/.test(process.env['WC44_PROJECT_ID'] ?? '') ? process.env['WC44_PROJECT_ID']! : '';
+const projectId = /^[0-9a-f]{32}$/.test(process.env['WC44_REOWN_PROJECT_ID'] ?? '') ? process.env['WC44_REOWN_PROJECT_ID']! : '';
 const FILES: Record<string, [file: string, type: string]> = {
   '/': ['demo/index.html', HTML],
   '/wc44.js': [LIB + 'wc44.js', JS],
