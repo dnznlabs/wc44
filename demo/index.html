@@ -72,7 +72,7 @@ const $ = id => document.getElementById(id);
 const log = (...a) => { $('log').textContent = new Date().toISOString().slice(11, 23) + '  ' + a.join(' ') + '\n' + $('log').textContent; };
 const KEY = 'wc44', PID = 'wc44-pid', CHAIN = 'wc44-chain';
 $('pid').value = localStorage.getItem(PID) || new URLSearchParams(location.search).get('projectId') || '';
-/* The dev host's default, from WC44_PROJECT_ID; a host without the path leaves the field empty. */
+/* The dev host's default, from WC44_REOWN_PROJECT_ID; a host without the path leaves the field empty. */
 if (!$('pid').value) fetch('project-id').then(r => r.ok ? r.text() : '').then(t => { if (!$('pid').value && /^[0-9a-f]{32}$/.test(t)) $('pid').value = t; }, () => {});
 $('chain').value = localStorage.getItem(CHAIN) || '11155111';
 
