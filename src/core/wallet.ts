@@ -62,7 +62,8 @@ function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[],
     if (!silent && !chains.includes(chain)) move(chains[0]!).catch(() => {});
     if (!wired && provider.on) {
       wired = true;
-      provider.on('accountsChanged', v => { const a = addresses(v); if (!s || !live()) return; if (!a.length) { s = null; emit('disconnect'); } else { s.accounts = a; emit('accounts', a); } });
+      /* An empty list is the wallet withdrawing every account; a list with nothing valid in it is ignored. */
+      provider.on('accountsChanged', v => { const a = addresses(v); if (!s || !live() || !Array.isArray(v) || (v.length && !a.length)) return; if (!a.length) { s = null; emit('disconnect'); } else { s.accounts = a; emit('accounts', a); } });
       provider.on('chainChanged', on);
     }
     return s;
@@ -94,8 +95,9 @@ function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[],
 /** The one object a page talks to. `createWallet` in `src/index.ts` is this with a browser's
     adapters filled in. */
 export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: WalletPorts): Wallet {
-  let rec: { via: string | null; wc: string | null } = { via: null, wc: null };
-  try { rec = Object.assign(rec, JSON.parse(store.get() || '{}')); } catch { /* a corrupt record is no record */ }
+  const rec: { via: string | null; wc: string | null } = { via: null, wc: null };
+  /* Only the two fields, each only as text: anything else in the store is no record. */
+  try { const v = JSON.parse(store.get() || '{}'); if (typeof v.via == 'string') rec.via = v.via; if (typeof v.wc == 'string') rec.wc = v.wc; } catch { /* a corrupt record is no record */ }
   const save = () => store.set(JSON.stringify(rec));
   const { on, emit } = createEmitter<WalletEvents>();
   const relay = composeWalletLink(o, { ...rest, store: { get: () => rec.wc, set: v => { rec.wc = v; save(); } } });

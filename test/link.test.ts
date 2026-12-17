@@ -503,3 +503,146 @@ test('switch refuses a chain the wallet left out of its approval', async () => {
 
   assert.equal(link.session()!.chain, 8453);
 });
+
+const event = (id: number, name: string, data: unknown) => ({ id, jsonrpc: '2.0', method: 'wc_sessionEvent', params: { event: { name, data }, chainId: 'eip155:1' } });
+const settled = async (says: Parameters<typeof wallet>[3] = {}, clock?: Clock) => {
+  const s = setup(clock), { uri, approval } = await s.link.connect();
+  const w = wallet(s.relay, uri, () => ({ result: '0xfeed' }), says);
+  return { ...s, w, approval, session: says.hold ? null : await approval.catch(() => null) };
+};
+const quiet = async () => { for (let i = 0; i < 20; i++) await tick(); };
+
+test('a message the relay hands over again after a reload is not acted on twice', async () => {
+  const { link, relay, ports, w } = await settled();
+  const at = relay.published.length;
+  w.send(event(500, 'accountsChanged', ['eip155:1:' + OTHER]), 1110);
+  await until(() => link.session()!.accounts[0] === OTHER);
+  w.send(event(501, 'accountsChanged', ['eip155:1:' + ADDR]), 1110);
+  await until(() => link.session()!.accounts[0] === ADDR);
+  link.close();
+  const again = composeWalletLink(OPTS, ports), seen: string[] = [];
+  again.on('accounts', () => seen.push('accounts')); again.on('session', () => seen.push('session'));
+  await again.resume();
+
+  w.replay(at); w.replay(relay.published.findIndex(m => m.tag === 1102));
+  await quiet();
+
+  assert.deepEqual(again.session()!.accounts, [ADDR]);
+  assert.deepEqual(seen, []);
+});
+
+test('a request older than the fifty newest handled is not new either', async () => {
+  const { link, w } = await settled();
+  for (let i = 0; i < 50; i++) w.send(event(1000 + i, 'chainChanged', i % 2 ? 1 : 8453), 1110);
+  await until(() => link.session()!.chain === 1);
+
+  w.send(event(90, 'chainChanged', 8453), 1110);
+  await quiet();
+
+  assert.equal(link.session()!.chain, 1);
+});
+
+test('a second settle is ignored, and so is anything before the first', async () => {
+  const { link, w, approval } = await settled({ hold: true });
+  const seen: string[] = []; link.on('session', () => seen.push('session')); link.on('accounts', () => seen.push('accounts'));
+  w.send({ id: 60, jsonrpc: '2.0', method: 'wc_sessionUpdate', params: { namespaces: { eip155: { accounts: ['eip155:1:' + OTHER] } } } }, 1104);
+  await quiet();
+  const before = link.session();
+
+  w.settle(); await approval;
+  w.settle(78, ['eip155:1:' + OTHER]);
+  await quiet();
+
+  assert.equal(before, null);
+  assert.deepEqual(link.session()!.accounts, [ADDR]);
+  assert.deepEqual(seen, ['session']);
+});
+
+test('a refusal that comes after the wallet gave its key does not end the pairing', async () => {
+  const { link, w, approval } = await settled({ hold: true });
+  await quiet();
+
+  w.refuse(); await quiet();
+  w.settle();
+
+  assert.deepEqual((await approval).accounts, [ADDR]);
+  assert.deepEqual(link.session()!.accounts, [ADDR]);
+});
+
+test('a settle with nobody on the page\'s chains, or with no end, is refused and leaves no session', async () => {
+  for (const says of [{ accounts: ['eip155:10:' + ADDR] }, { accounts: ['nobody'] }, { expiry: undefined }, { expiry: 0 }, { expiry: 'never' }, { expiry: 1 }]) {
+    const { link, approval, store } = await settled({ ...says, hold: false });
+
+    await assert.rejects(approval, /approved no account on this page's chains/);
+    assert.equal(link.session(), null);
+    assert.equal(JSON.parse(store.get()!).session, null);
+  }
+});
+
+test('a session ends at its expiry, which a wallet can move later but not past a week from now', async () => {
+  const clock = createMemoryClock(1_800_000_000_000), now = 1_800_000_000, week = 604800;
+  const { link, w, session } = await settled({ expiry: now + 1000 }, clock);
+  const gone: string[] = []; link.on('disconnect', () => gone.push('gone'));
+  const extend = (id: number, expiry: unknown) => w.send({ id, jsonrpc: '2.0', method: 'wc_sessionExtend', params: { expiry } }, 1106);
+
+  extend(1, now + 10); extend(2, 'never'); await quiet();
+  const kept = link.session()!.expiry;
+  extend(3, 4_000_000_000); await until(() => link.session()!.expiry !== kept);
+  const capped = link.session()!.expiry;
+  clock.advance(week * 1000 + 1000);
+
+  assert.equal(session!.expiry, now + 1000);
+  assert.equal(kept, now + 1000);
+  assert.equal(capped, now + week);
+  assert.equal(link.session(), null);
+  assert.deepEqual(gone, ['gone']);
+  await assert.rejects(link.request({ method: 'personal_sign' }), /no wallet connected/);
+});
+
+test('a chain or an account event is kept only within the session\'s own chains', async () => {
+  const { link, w } = await settled({ accounts: ['eip155:8453:' + ADDR] });
+  const seen: unknown[] = []; link.on('chain', c => seen.push(c)); link.on('accounts', a => seen.push(a));
+
+  w.send(event(10, 'chainChanged', 1), 1110);
+  w.send(event(11, 'chainChanged', [8453]), 1110);
+  w.send(event(12, 'accountsChanged', ['eip155:1:' + OTHER, 'eip155:10:' + OTHER]), 1110);
+  await quiet();
+  w.send(event(13, 'accountsChanged', ['eip155:8453:' + OTHER]), 1110);
+  await until(() => seen.length > 0);
+
+  assert.deepEqual(seen, [[OTHER]]);
+  assert.equal(link.session()!.chain, 8453);
+});
+
+test('a request that names a chain the page did not ask for, or the wallet did not approve, is not sent', async () => {
+  const { link, relay, w } = await settled({ accounts: ['eip155:8453:' + ADDR] });
+  const sent = relay.published.length;
+
+  await assert.rejects(link.request({ method: 'personal_sign', chain: 10 }), /has not approved chain 10/);
+  await assert.rejects(link.request({ method: 'personal_sign', chain: 1 }), /has not approved chain 1/);
+
+  assert.equal(relay.published.length, sent);
+  assert.deepEqual(w.seen, []);
+});
+
+test('an answer whose id is not a number answers nothing', async () => {
+  const { link, w } = await settled();
+  const results: unknown[] = []; link.on('result', r => results.push(r)); link.on('error', () => {});
+
+  for (const id of ['constructor', '__proto__', 'toString', null, 1.5]) w.send({ id, jsonrpc: '2.0', result: '0xbad' }, 1109);
+  await quiet();
+
+  assert.deepEqual(results, []);
+  assert.equal(await link.request({ method: 'personal_sign' }), '0xfeed');
+});
+
+test('a stored record that is not the shape this client writes is no record', async () => {
+  const good = await settled(), text = good.store.get()!, rec = JSON.parse(text);
+  good.link.close();
+  const from = (v: unknown) => composeWalletLink(OPTS, { ...good.ports, store: createMemoryStore(typeof v === 'string' ? v : JSON.stringify(v)) });
+
+  const bad = [{ ...rec, reqs: null }, { ...rec, session: { ...rec.session, key: 'zz' } }, { ...rec, session: { ...rec.session, chain: undefined } }, { ...rec, session: { ...rec.session, topic: 'x'.repeat(5000) } }, { ...rec, pending: { topic: 1 } }, { ...rec, rk: 7 }, [], 'null', '7'];
+
+  assert.deepEqual(from(text).session()!.accounts, [ADDR]);
+  for (const v of bad) { const link = from(v); assert.equal(link.session(), null); assert.equal(link.asking(), 0); assert.equal(link.pairing(), null); }
+});
