@@ -1,7 +1,7 @@
 // One wallet, however it is reached: a wallet in the browser is used directly, any other through
 // the relay, by a link on a phone or a code to scan on a desktop.
 import { createEmitter, type Emitter } from './emitter.ts';
-import { type Ask, type Asked, type Capabilities, composeWalletLink, type LinkEvents, type LinkOptions, type LinkPorts, type Session, type WalletLink } from './link.ts';
+import { type Ask, type Asked, type Capabilities, composeWalletLink, type LinkEvents, type LinkOptions, type LinkPorts, safeIcon, type Session, type WalletLink } from './link.ts';
 import type { BrowserWallet, WalletSource } from './ports.ts';
 
 export interface WalletInfo { id: string; name: string; icon: string | null }
@@ -40,7 +40,7 @@ function injectedLink({ name, icon, provider }: BrowserWallet, emit: Emitter<Wal
     const accounts = await provider.request({ method: silent ? 'eth_accounts' : 'eth_requestAccounts' }) as string[] | null;
     if (!accounts || !accounts.length) { s = null; return null; }
     const chain = Number(await provider.request({ method: 'eth_chainId' }));
-    s = { accounts, chains: [chain], chain, wallet: { name, icons: icon ? [icon] : [] } };
+    s = { accounts, chains: [chain], chain, wallet: { name, icons: safeIcon(icon) ? [icon] : [] } };
     if (!wired && provider.on) {
       wired = true;
       provider.on('accountsChanged', v => { const a = v as string[]; if (!s) return; if (!a.length) { s = null; emit('disconnect'); } else { s.accounts = a; emit('accounts', a); } });
@@ -76,7 +76,7 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
   relay.on('disconnect', () => { if (rec.via === 'relay') { rec.via = null; save(); } emit('disconnect'); });
 
   let inj: ReturnType<typeof injectedLink> | null = null;
-  const list = (): WalletInfo[] => wallets.list().map(({ id, name, icon }) => ({ id, name, icon }));
+  const list = (): WalletInfo[] => wallets.list().map(({ id, name, icon }) => ({ id, name, icon: safeIcon(icon) ? icon : null }));
   const find = (id: string | null) => wallets.list().find(x => x.id === id);
   const active = (): Via | null => (rec.via === 'relay' ? relay : rec.via ? inj : null);
   wallets.watch(() => emit('wallets', list()));

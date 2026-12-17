@@ -9,7 +9,8 @@ import type { Clock, Cryptography, Keypair, Random, Socket, Store, Transport } f
 
 /** What a wallet says about itself, or a dapp about itself to the wallet. A wallet's is untrusted:
     every string is whatever the peer sent, so a page shows it as text or sets it as an attribute,
-    and never as markup. `wake()` is the only checked way to its `redirect`. */
+    and never as markup. `url` is kept only as `safeUrl` passes it and `icons` only as `safeIcon`
+    does, so each may go in an `href` or a `src`. `wake()` is the only checked way to its `redirect`. */
 export interface Metadata {
   name?: string;
   description?: string;
@@ -110,11 +111,14 @@ const caip = (v: unknown): [chain: number, account: string] | null => { const m 
 /* A link the page may put in an anchor: absolute, and with a scheme that cannot run script in the
    page or read from it. A browser drops tabs and newlines inside a scheme, so one that is not
    plain is refused rather than read. */
-const safeUrl = (v: unknown): string | undefined => { const u = (str(v) || '').trim(), m = /^([a-z][a-z0-9+.-]*):/i.exec(u); return m && !UNSAFE.test(m[1]!) ? u : undefined; };
+export const safeUrl = (v: unknown): string | undefined => { const u = (str(v) || '').trim(), m = /^([a-z][a-z0-9+.-]*):/i.exec(u); return m && !UNSAFE.test(m[1]!) ? u : undefined; };
+/* An icon the page may put in an `img`: fetched over https, or an image carried in the link itself,
+   which is the only form EIP-6963 allows a browser wallet. */
+export const safeIcon = (v: unknown): v is string => /^(https:|data:image\/)/i.test(str(v) || '');
 const metadata = (v: any): Metadata => {
-  const m: Metadata = {}, r = (v && v.redirect) || {}, name = str(v && v.name), description = str(v && v.description), url = str(v && v.url), native = safeUrl(r.native), universal = safeUrl(r.universal);
+  const m: Metadata = {}, r = (v && v.redirect) || {}, name = str(v && v.name), description = str(v && v.description), url = safeUrl(v && v.url), native = safeUrl(r.native), universal = safeUrl(r.universal);
   if (name) m.name = name; if (description) m.description = description; if (url) m.url = url;
-  if (v && Array.isArray(v.icons)) m.icons = v.icons.filter((i: unknown) => typeof i === 'string');
+  if (v && Array.isArray(v.icons)) m.icons = v.icons.filter(safeIcon);
   if (native || universal) m.redirect = { ...(native && { native }), ...(universal && { universal }) };
   return m;
 };
@@ -234,7 +238,11 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       Object.assign(s, { settled: true, expiry: expiry(q.expiry), namespaces: namespaces(q.namespaces), peer: metadata(q.controller && q.controller.metadata) });
       s.chain = s.chain || chainsOf(s)[0] || o.chains[0]!;
       st.pending = null; save(); await reply(); settle(view());
-    } else if (m.method === 'wc_sessionUpdate') { s.namespaces = namespaces(q.namespaces); save(); await reply(); emit('accounts', accountsOf(s)); }
+    } else if (m.method === 'wc_sessionUpdate') {
+      /* An update naming no valid account is ignored, unanswered: applying it would leave a session with nobody in it. */
+      const n = namespaces(q.namespaces); if (!n.eip155!.accounts!.length) return;
+      s.namespaces = n; save(); await reply(); emit('accounts', accountsOf(s));
+    }
     else if (m.method === 'wc_sessionExtend') { const e = expiry(q.expiry); if (e) s.expiry = e; save(); await reply(); }
     else if (m.method === 'wc_sessionPing') await reply();
     else if (m.method === 'wc_sessionEvent') {
