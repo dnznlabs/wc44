@@ -76,6 +76,20 @@ await page2.reload(); await page2.waitForSelector('wc44-account [part=name]');
 assert.deepEqual(await page2.evaluate(() => (window as unknown as { __p: { calls: string[] } }).__p.calls), ['eth_accounts', 'eth_chainId']);
 console.log('ok  a wallet in the browser connects, signs, and is resumed after a reload without a prompt');
 
+{ /* The dev site: every page answers and runs clean, and nothing else is served. */
+  const site = await ctx.newPage(); site.on('pageerror', e => errors.push(e.message));
+  for (const path of ['', 'widgets/connect', 'widgets/account', 'widgets/log', 'docs']) {
+    const res = await site.goto(PAGE + path);
+    assert.equal(res!.status(), 200, path);
+    await site.waitForFunction(() => !!customElements.get('wc44-connect'));
+  }
+  assert.equal((await site.goto(PAGE + 'widgets/connect'))!.status(), 200); await site.waitForSelector('wc44-connect [part=pair]');
+  assert.equal((await site.goto(PAGE + 'widgets/log'))!.status(), 200); await site.waitForSelector('wc44-log [part=log]');
+  for (const path of ['widgets', 'widgets/sign', 'docs/', 'demo/index.html', '../package.json']) assert.equal((await site.goto(PAGE + path))!.status(), 404, path);
+  console.log('ok  the dev dapp, a page for each element and the documentation load clean, and any other path is a 404');
+  await site.close();
+}
+
 { /* The log is a piece a page may leave out: with it off there is no such element, and the rest works. */
   const page3 = await ctx.newPage(); page3.on('pageerror', e => errors.push(e.message));
   await page3.goto(url + '&log=off');
