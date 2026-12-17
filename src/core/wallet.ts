@@ -25,12 +25,14 @@ export interface Wallet {
   resume(): Promise<Session | null>;
   links: WalletLink['links'];
   wake(): string | null;
+  /** How many requests a phone wallet has yet to answer. */
+  asking(): number;
   request(q: Ask): Asked;
   disconnect(): Promise<void>;
   close(): void;
 }
 
-type Via = Pick<WalletLink, 'session' | 'wake' | 'request' | 'disconnect'>;
+type Via = Pick<WalletLink, 'session' | 'wake' | 'asking' | 'request' | 'disconnect'>;
 
 /** A wallet the browser itself carries (an extension, or a wallet app's own browser), wrapped to
     look like a link. */
@@ -49,7 +51,7 @@ function injectedLink({ name, icon, provider }: BrowserWallet, emit: Emitter<Wal
     return s;
   }
   return {
-    open, session: () => s, wake: () => null,
+    open, session: () => s, wake: () => null, asking: () => 0,
     request: ({ method, params }: Ask): Asked => (s ? provider.request({ method, params }) : Promise.reject(new Error('no wallet connected'))),
     /* An extension keeps the site connected until its permission is withdrawn. The page is told
        first and the wallet is not waited on: one that is locked may never answer, and one that
@@ -69,7 +71,7 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
   const save = () => store.set(JSON.stringify(rec));
   const { on, emit } = createEmitter<WalletEvents>();
   const relay = composeWalletLink(o, { ...rest, store: { get: () => rec.wc, set: v => { rec.wc = v; save(); } } });
-  for (const name of ['status', 'accounts', 'chain', 'result', 'error'] as const) relay.on(name, v => emit(name, v as never));
+  for (const name of ['status', 'accounts', 'chain', 'asking', 'result', 'error'] as const) relay.on(name, v => emit(name, v as never));
   /* A pairing may settle after a reload, when nobody holds its promise; the record still has to say
      which way the wallet is reached. */
   relay.on('session', v => { rec.via = 'relay'; save(); emit('session', v); });
@@ -109,6 +111,7 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
     })().finally(() => { resuming = null; }),
     links: relay.links,
     wake: () => { const a = active(); return a ? a.wake() : null; },
+    asking: () => { const a = active(); return a ? a.asking() : 0; },
     request(q) { const a = active(); return a ? a.request(q) : Promise.reject(new Error('no wallet connected')); },
     async disconnect() { const a = active(); rec.via = null; save(); if (a) await a.disconnect(); },
     close() { relay.close(); },

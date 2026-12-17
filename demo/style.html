@@ -35,8 +35,9 @@ h2 { font-size: 1.15em; margin-top: 28px; padding-top: 16px; border-top: 1px sol
 }
 /* Single pieces, through ::part(). The panel is the frame here, so the elements' own box is not one. */
 .wallet ::part(box) { padding: 0; border: 0; background: none; }
-.wallet ::part(label) { font-size: .7em; letter-spacing: .08em; text-transform: uppercase; }
-.wallet ::part(row) { justify-content: space-between; flex-wrap: nowrap; }
+.wallet ::part(label) { margin-right: auto; font-size: .7em; letter-spacing: .08em; text-transform: uppercase; }
+.wallet ::part(row) { flex-wrap: nowrap; }
+.wallet ::part(copy-account) { color: var(--wc44-muted); }
 .wallet ::part(account) { font: .75em/1.4 ui-monospace, Menlo, Consolas, monospace; text-align: right; }
 .wallet ::part(via), .wallet ::part(status) { font-size: .75em; padding: 1px 8px; border-radius: 99px; color: var(--wc44-accent); border: 1px solid var(--wc44-border); }
 .wallet ::part(wallet) { justify-content: flex-start; color: var(--wc44-fg); background: var(--wc44-border); }

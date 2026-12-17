@@ -47,6 +47,8 @@ export interface LinkEvents {
   disconnect: void;
   error: Error;
   result: Late;
+  /** How many requests the wallet has yet to answer, each time that changes. */
+  asking: number;
 }
 
 export interface LinkOptions {
@@ -78,6 +80,8 @@ export interface WalletLink {
   /** Where to send the user so the wallet comes to the front for an approval, if it said. The
       wallet's app scheme comes before its https link, which for Trust opens a website (#20). */
   wake(): string | null;
+  /** How many requests the wallet has yet to answer: when it is not 0, `wake()` leads to something to approve. */
+  asking(): number;
   request(q: Ask): Asked;
   /** Stops this client without ending the session: the stored record still resumes it. */
   close(): void;
@@ -145,6 +149,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   const keys = () => { const k: { [topic: string]: string } = {}; if (st.pending) k[st.pending.topic] = st.pending.key; if (st.session) k[st.session.topic] = st.session.key; return k; };
   const payloadId = () => clock.now() * 1000 + (seq++ % 1000);
   const secs = () => Math.floor(clock.now() / 1000);
+  /* A request's id starts with the time it was made, and the wallet is given 300 s for it. */
+  const asking = () => Object.keys(st.reqs).filter(id => +id / 1e6 > secs() - 300).length, told = () => emit('asking', asking());
 
   /* Said once, in plain words, wherever the relay is about to be used: a pairing, a resumed session. */
   const able = async () => { if (!await crypto.available()) throw new Error('this browser cannot reach a wallet by relay'); };
@@ -207,7 +213,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     if (m.method) return request(topic, m);
     if (st.pending && topic === st.pending.topic && m.id === st.pending.id) return proposed(m);
     if (st.session && topic === st.session.topic && st.reqs[m.id]) {
-      const method = st.reqs[m.id]!; delete st.reqs[m.id]; save();
+      const method = st.reqs[m.id]!; delete st.reqs[m.id]; save(); told();
       const w = waits.get(m.id); waits.delete(m.id);
       const err = m.error ? fail(m.error.message, 'the wallet refused', m.error.code) : null;
       if (w) { if (err) w.reject(err); else w.resolve(m.result); }
@@ -291,12 +297,13 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     },
     links: uri => WALLETS.map(([name, base]) => ({ name, href: base ? base + encodeURIComponent(uri) : uri })),
     wake() { const r = (st.session && st.session.peer && st.session.peer.redirect) || {}; return safeUrl(r.native) || safeUrl(r.universal) || null; },
+    asking,
     request({ method, params, chain }) {
       const s = st.session; if (!s || !s.settled) return Promise.reject(new Error('no wallet connected'));
-      const id = payloadId(); st.reqs[id] = method; save();
+      const id = payloadId(); st.reqs[id] = method; save(); told();
       const p = new Promise((resolve, reject) => waits.set(id, { resolve, reject }));
       publish(s.topic, { id, jsonrpc: '2.0', method: 'wc_sessionRequest', params: { request: { method, params, expiryTimestamp: secs() + 300 }, chainId: 'eip155:' + (chain || s.chain) } }, 1108, 300, true)
-        .catch(e => { delete st.reqs[id]; save(); const w = waits.get(id); waits.delete(id); if (w) w.reject(e); });
+        .catch(e => { delete st.reqs[id]; save(); told(); const w = waits.get(id); waits.delete(id); if (w) w.reject(e); });
       return Object.assign(p, { id });
     },
     close() { closed = true; if (ws) ws.close(); },

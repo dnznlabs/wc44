@@ -41,23 +41,28 @@ assert.match(uri, /^wc:/); console.log('ok  the page offers', names.join(', '));
   assert.equal(got && got.data, uri); console.log('ok  the code on the page reads back as the pairing link'); }
 await wallet.pair({ uri });
 await page.waitForSelector('wc44-account [part=name]');
-assert.equal(await page.textContent('wc44-account [part=account]'), ADDR); assert.equal(await page.textContent('wc44-account [part=chain]'), '11155111');
+assert.equal(await page.textContent('wc44-account [part=account]'), ADDR.slice(0, 6) + '…' + ADDR.slice(-4)); assert.equal(await page.getAttribute('wc44-account [part=account]', 'title'), ADDR); assert.equal(await page.textContent('wc44-account [part=chain]'), '11155111');
 /* Was one string, 'Test Wallet · by relay'; the element shows the name and the way in two pieces. */
 assert.equal(await page.textContent('wc44-account [part=name]'), 'Test Wallet'); assert.equal(await page.textContent('wc44-account [part=via]'), 'by relay');
-assert.equal(await page.getAttribute('wc44-account [part=wake]', 'href'), 'testwallet://');
+assert.equal(await page.$('wc44-account [part=wake]'), null);
 console.log('ok  the page shows the wallet, account and chain after approval');
+/* The way back to the wallet is there while the wallet has the request, and at no other time. */
+await page.evaluate(() => { const root = document.querySelector('wc44-account')!.shadowRoot!; new MutationObserver(() => { const a = root.querySelector('[part=wake]'); if (a) (window as unknown as { __wake: string | null }).__wake = a.getAttribute('href'); }).observe(root, { childList: true, subtree: true }); });
 await page.click('#send');
 await logged(page, 'eth_sendTransaction →');
+assert.equal(await page.evaluate(() => (window as unknown as { __wake: string | null }).__wake), 'testwallet://'); assert.equal(await page.$('wc44-account [part=wake]'), null);
 assert.ok((await logText(page)).includes('cdcdcd'));
 console.log('ok  a transaction request from the page is answered');
 await page.reload();
 await page.waitForSelector('wc44-account [part=name]');
-assert.equal(await page.textContent('wc44-account [part=account]'), ADDR);
+assert.equal(await page.getAttribute('wc44-account [part=account]', 'title'), ADDR);
 await page.click('#sign');
 await logged(page, 'personal_sign →');
 console.log('ok  after a reload the page resumes the session and can ask again');
-await page.click('wc44-account [part=disconnect]'); await page.waitForSelector('#setup:not([hidden])'); await page.waitForSelector('wc44-connect [part=pair]');
-console.log('ok  disconnect returns the page to its start');
+await page.click('wc44-account [part=disconnect]'); await page.waitForSelector('#setup:not([hidden])');
+/* This page is on a phone, so the picker does not wait to be asked a second time. */
+await page.waitForSelector('wc44-connect [part=link]');
+console.log('ok  disconnect returns the page to its start, where a phone is offered a pairing at once');
 
 /* A wallet in the browser: the page finds it by its announcement and uses it with no relay. */
 const page2 = await ctx.newPage(); page2.on('pageerror', e => errors.push(e.message));
@@ -98,7 +103,7 @@ console.log('ok  a wallet in the browser connects, signs, and is resumed after a
 { /* The log is a piece a page may leave out: with it off there is no such element, and the rest works. */
   const page3 = await ctx.newPage(); page3.on('pageerror', e => errors.push(e.message));
   await page3.goto(url + '&log=off');
-  await page3.waitForSelector('wc44-connect [part=pair]');
+  await page3.waitForSelector('wc44-connect [part=box]');
   assert.equal(await page3.evaluate(() => document.querySelectorAll('wc44-log').length), 0);
   await page3.fill('#pid', 'test'); await page3.click('wc44-connect [part=pair]');
   await page3.waitForSelector('wc44-connect [part=link]');
