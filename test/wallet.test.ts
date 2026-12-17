@@ -22,7 +22,8 @@ function provider(accounts: string[] = [ADDR]) {
   };
   return { p, calls, fire: (event: string, v: unknown) => handlers[event]!(v) };
 }
-const ext = (p: Provider, id = 'example.fake'): BrowserWallet => ({ id, name: 'Fake Extension', icon: 'data:,', provider: p });
+const ICON = 'data:image/svg+xml,<svg/>';
+const ext = (p: Provider, id = 'example.fake', icon: string | null = ICON): BrowserWallet => ({ id, name: 'Fake Extension', icon, provider: p });
 
 function setup(found: BrowserWallet[] = []) {
   const relay = createMemoryRelay(), store = createMemoryStore(), wallets = createMemoryWallets(found);
@@ -39,9 +40,20 @@ test('connect with a wallet\'s id asks that wallet and never opens the relay', a
 
   assert.equal(uri, undefined);
   assert.deepEqual(calls, ['eth_requestAccounts', 'eth_chainId']);
-  assert.deepEqual(session, { accounts: [ADDR], chains: [11155111], chain: 11155111, wallet: { name: 'Fake Extension', icons: ['data:,'] } });
+  assert.deepEqual(session, { accounts: [ADDR], chains: [11155111], chain: 11155111, wallet: { name: 'Fake Extension', icons: [ICON] } });
   assert.equal(wallet.via(), 'example.fake');
   assert.deepEqual(relay.urls, []);
+});
+
+test('a browser wallet\'s icon that is neither https nor an image in the link is listed and kept as none', async () => {
+  const { p } = provider();
+  const { wallet } = setup([ext(p, 'a.bad', 'javascript:alert(1)'), ext(p, 'b.html', 'data:text/html,<script>alert(1)</script>'), ext(p, 'c.http', 'http://wallet.example/i.png'), ext(p, 'd.good', 'https://wallet.example/i.png')]);
+
+  const listed = wallet.wallets().map(w => w.icon);
+  const session = await (await wallet.connect('a.bad')).approval;
+
+  assert.deepEqual(listed, [null, null, null, 'https://wallet.example/i.png']);
+  assert.deepEqual(session.wallet.icons, []);
 });
 
 test('connect with no id starts a relay pairing and leaves the browser wallet alone', async () => {
@@ -149,7 +161,7 @@ test('a wallet announced later is listed and the page is told', async () => {
 
   wallets.announce(ext(provider().p));
 
-  assert.deepEqual(wallet.wallets(), [{ id: 'example.fake', name: 'Fake Extension', icon: 'data:,' }]);
+  assert.deepEqual(wallet.wallets(), [{ id: 'example.fake', name: 'Fake Extension', icon: ICON }]);
   assert.deepEqual(told, [wallet.wallets()]);
 });
 

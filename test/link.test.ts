@@ -254,6 +254,9 @@ test('a settle keeps only accounts that are an address on a numbered chain, and 
 test('a wallet\'s url is kept as safeUrl passes it, and its icons as safeIcon does', async () => {
   const values: unknown[] = ['https://wallet.example', ' https://wallet.example/a ', 'http://wallet.example', 'wallet://open', 'javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'java\tscript:alert(1)', 'data:text/html,<script>alert(1)</script>', 'data:image/svg+xml,<svg/>', 'DATA:image/png;base64,AAAA', 'https://wallet.example/i.png', 'HTTPS://wallet.example/i.png', ' https://wallet.example/i.png', 'blob:https://x/1', 'file:///etc/passwd', 'vbscript:x', '//wallet.example', 'wallet.example', '', '<img src=x onerror=alert(1)>', 7, null, { toString: () => 'https://x' }, ['https://x']];
 
+  /* This list is the rule: https, or an image carried in the link itself, and nothing else. */
+  assert.deepEqual(values.filter(safeIcon), ['https://wallet.example', 'data:image/svg+xml,<svg/>', 'DATA:image/png;base64,AAAA', 'https://wallet.example/i.png', 'HTTPS://wallet.example/i.png']);
+
   for (const url of values) {
     const { link, relay } = setup();
     const { uri, approval } = await link.connect();
