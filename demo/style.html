@@ -20,7 +20,7 @@ h2 { font-size: 1.15em; margin-top: 28px; padding-top: 16px; border-top: 1px sol
 </style>
 <style id="look">
 /* The eleven properties, set on whatever holds the elements. */
-.wallet {
+.corner {
   --wc44-font: 15px/1.5 ui-rounded, system-ui, sans-serif;
   --wc44-fg: #f4f1ff;
   --wc44-bg: #1b1730;
@@ -45,8 +45,11 @@ h2 { font-size: 1.15em; margin-top: 28px; padding-top: 16px; border-top: 1px sol
 .wallet ::part(disconnect) { padding: 4px; font-weight: 500; color: #ff9d9d; background: none; border: 0; }
 </style>
 <style id="chip">
-/* The chip and its panel are the page's own: a <details>, so opening it takes no script. */
-.wallet { position: relative; font: var(--wc44-font); }
+/* The chip, its panel and the network pill are the page's own. The chip is a <details>, so opening it takes no script. */
+.corner { display: flex; align-items: center; gap: 8px; font: var(--wc44-font); }
+.corner .net { appearance: none; padding: 6px 12px; font: inherit; font-size: .85em; cursor: pointer; color: var(--wc44-fg); background: var(--wc44-bg); border: 1px solid var(--wc44-border); border-radius: 99px; }
+.corner .net:disabled { cursor: default; color: var(--wc44-muted); }
+.wallet { position: relative; }
 .wallet summary { list-style: none; cursor: pointer; padding: 6px 14px; border-radius: 99px; font-weight: 600; color: var(--wc44-on-accent); background: var(--wc44-accent); }
 .wallet summary::-webkit-details-marker { display: none; }
 .wallet.on summary { display: flex; align-items: center; gap: 8px; color: var(--wc44-fg); background: var(--wc44-bg); border: 1px solid var(--wc44-border); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .85em; }
@@ -56,7 +59,9 @@ h2 { font-size: 1.15em; margin-top: 28px; padding-top: 16px; border-top: 1px sol
 </style>
 <style id="own-look">
 /* Every rule here is the page's own: no --wc44-* property and no ::part(), because no wc44 element is on this side. */
-.own { --ink: #1d1b16; --paper: #fffdf8; --line: #e6dfd0; --soft: #7a7264; position: relative; font: 15px/1.5 Georgia, serif; color: var(--ink); }
+.own { --ink: #1d1b16; --paper: #fffdf8; --line: #e6dfd0; --soft: #7a7264; position: relative; display: flex; align-items: center; gap: 8px; font: 15px/1.5 Georgia, serif; color: var(--ink); }
+.own .net { appearance: none; padding: 6px 12px; font: inherit; font-size: .9em; cursor: pointer; color: var(--ink); background: none; border: 1px solid var(--ink); border-radius: 99px; }
+.own .net:disabled { cursor: default; color: var(--soft); border-color: var(--line); }
 .own button, .own a { font: inherit; cursor: pointer; }
 .own .chip { padding: 6px 16px; color: var(--paper); background: var(--ink); border: 0; border-radius: 99px; }
 .own .chip.on { color: var(--ink); background: var(--paper); border: 1px solid var(--ink); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .85em; }
@@ -96,6 +101,8 @@ h2 { font-size: 1.15em; margin-top: 28px; padding-top: 16px; border-top: 1px sol
 <div class="stage">
 <header>
 <div class="brand">Example dapp</div>
+<div class="corner">
+<select class="net" aria-label="Network"><option value="11155111">Sepolia</option><option value="1">Ethereum</option><option value="8453">Base</option></select>
 <details class="wallet">
 <summary>Connect wallet</summary>
 <div class="panel">
@@ -103,24 +110,25 @@ h2 { font-size: 1.15em; margin-top: 28px; padding-top: 16px; border-top: 1px sol
 <wc44-account></wc44-account>
 </div>
 </details>
+</div>
 </header>
 <div class="hero"><b>Your dapp goes here.</b><span>The chip in the corner is the whole of the wallet's place on the page.</span></div>
 </div>
 
 <h3>1. The markup</h3>
-<p>Both elements sit in one panel. Each shows nothing when it has nothing to show, so the panel holds the picker until a wallet connects and the account after: the page never swaps them.</p>
-<pre data-show=".wallet"></pre>
+<p>Both elements sit in one panel. Each shows nothing when it has nothing to show, so the panel holds the picker until a wallet connects and the account after: the page never swaps them. The network pill beside it is a <code>&lt;select&gt;</code> of the page's, outside the elements.</p>
+<pre data-show=".corner"></pre>
 
 <h3>2. The look</h3>
 <p>The eleven <code>--wc44-*</code> properties carry the colours, the font, the corners and the spacing. <code>::part()</code> reaches any single piece for the rest: here it drops the elements' own frame, turns the status into a pill and the Disconnect button into plain text. The parts are listed on the <a href="/widget">widget</a> page.</p>
 <pre data-show="#look"></pre>
 
 <h3>3. The chip</h3>
-<p>The chip and the panel are the page's own markup and style, a <code>&lt;details&gt;</code> placed under its summary. wc44 has no part in them.</p>
+<p>The chip, the panel and the network pill are the page's own markup and style. wc44 has no part in them.</p>
 <pre data-show="#chip"></pre>
 
 <h3>4. The script</h3>
-<p>All the script does is write the account on the chip, and close the panel on a connection or a click elsewhere.</p>
+<p>The script writes the account on the chip, and closes the panel on a connection or a click elsewhere. The network pill asks the wallet to switch with <code>wallet_switchEthereumChain</code>, an ordinary <code>request()</code>, and then shows the chain the session is on: the wallet decides, so the pill follows the <code>chain</code> event and never its own click. <code>&lt;wc44-account&gt;</code> hears the same event and changes with it. A wallet can be switched only among the <code>chains</code> the page gave <code>createWallet()</code>.</p>
 <pre data-show="#script"></pre>
 
 <h2 id="without">Without the widget</h2>
@@ -130,6 +138,7 @@ h2 { font-size: 1.15em; margin-top: 28px; padding-top: 16px; border-top: 1px sol
 <header>
 <div class="brand">Example dapp</div>
 <div class="own">
+<select class="net" aria-label="Network"><option value="11155111">Sepolia</option><option value="1">Ethereum</option><option value="8453">Base</option></select>
 <button class="chip">Connect</button>
 <div class="menu" hidden>
 <div class="who"></div>
@@ -150,7 +159,7 @@ h2 { font-size: 1.15em; margin-top: 28px; padding-top: 16px; border-top: 1px sol
 </div>
 
 <h3>1. The markup</h3>
-<p>All of it is the page's: a chip, a menu, and a <code>&lt;dialog&gt;</code> the script fills.</p>
+<p>All of it is the page's: a network pill, a chip, a menu, and a <code>&lt;dialog&gt;</code> the script fills.</p>
 <pre data-show=".own"></pre>
 
 <h3>2. The style</h3>
@@ -177,21 +186,34 @@ const show = () => {
 };
 for (const name of ['session', 'accounts', 'disconnect']) wallet.on(name, show);
 wallet.on('session', () => { menu.open = false; });
-wallet.resume().then(show, show);
 document.addEventListener('click', e => { if (!menu.contains(e.target)) menu.open = false; });
+
+const net = document.querySelector('.corner .net');
+const showNet = () => {
+  const session = wallet.session();
+  net.disabled = !session;
+  if (!session) return;
+  if (![...net.options].some(o => o.value == session.chain)) net.add(new Option('Chain ' + session.chain, session.chain));
+  net.value = session.chain;
+};
+net.onchange = () => { wallet.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x' + Number(net.value).toString(16) }] }).then(showNet, showNet); };
+for (const name of ['session', 'chain', 'disconnect']) wallet.on(name, showNet);
+wallet.resume().then(() => { show(); showNet(); }, show);
 </script>
 <script type="module" id="own-script">
 import { wallet } from '/site.js';   // createWallet(...)
 import { qrSvg } from '/qr.js';
 
 const $ = name => document.querySelector('.own ' + name);
-const chip = $('.chip'), menu = $('.menu'), dialog = $('dialog'), phone = $('.phone'), code = $('.code'), links = $('.links');
+const chip = $('.chip'), menu = $('.menu'), dialog = $('dialog'), phone = $('.phone'), code = $('.code'), links = $('.links'), net = $('.net');
 const fail = e => { $('.error').textContent = e && e.message || String(e); };
 
 const show = () => {
   const session = wallet.session(), account = session && session.accounts[0];
   chip.textContent = account ? account.slice(0, 6) + '…' + account.slice(-4) : 'Connect';
   chip.classList.toggle('on', !!account);
+  net.disabled = !session;
+  if (session) { if (![...net.options].some(o => o.value == session.chain)) net.add(new Option('Chain ' + session.chain, session.chain)); net.value = session.chain; }
   if (account) { dialog.close(); $('.who').textContent = (session.wallet.name || 'Wallet') + ' · chain ' + session.chain; } else menu.hidden = true;
   $('.tiles').replaceChildren(...wallet.wallets().map(({ id, name, icon }) => {
     const tile = document.createElement('button');
@@ -217,6 +239,8 @@ phone.onclick = () => {
 };
 $('.copy').onclick = () => { navigator.clipboard.writeText(wallet.session().accounts[0]).catch(fail); menu.hidden = true; };
 $('.disconnect').onclick = () => { wallet.disconnect().then(show, fail); };
+/* The wallet decides: the pill shows the session's chain after asking, whatever was picked. */
+net.onchange = () => { wallet.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x' + Number(net.value).toString(16) }] }).then(show, show); };
 
 for (const name of ['session', 'accounts', 'chain', 'disconnect', 'wallets']) wallet.on(name, show);
 wallet.capabilities().then(c => { phone.disabled = !c.relay; });   // false where the browser cannot reach a phone

@@ -7,7 +7,8 @@ import '/widgets.js';
 const query = new URLSearchParams(location.search);
 export const wallet = createWallet({
   projectId: localStorage.getItem('wc44-pid') || query.get('projectId') || '', relayUrl: query.get('relay') || undefined,
-  chains: [Number(localStorage.getItem('wc44-chain') || 11155111)],
+  /* The chain picked on the dapp page first, as the default, then the others these pages can switch to. */
+  chains: [...new Set([Number(localStorage.getItem('wc44-chain') || 11155111), 11155111, 1, 8453])],
   metadata: { name: 'wc44 dev site', description: 'The wc44 widgets, one page each', url: location.origin, icons: [] },
   store: { get: () => localStorage.getItem('wc44'), set: v => localStorage.setItem('wc44', v) },
 });
