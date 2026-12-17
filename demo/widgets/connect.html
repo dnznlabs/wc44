@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wc44 · &lt;wc44-connect&gt;</title>
+<link rel="stylesheet" data-theme href="/themes/dev.css">
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<h1>wc44 · &lt;wc44-connect&gt;</h1>
+<nav><a href="/">dev dapp</a><a href="/widgets/connect">connect</a><a href="/widgets/account">account</a><a href="/widgets/log">log</a><a href="/docs">docs</a>
+<label class="muted">theme <select data-pick-theme><option value="dev">dev</option><option value="light">light</option></select></label></nav>
+<p>The picker. It lists the wallets in this browser, and reaches a wallet on a phone by a QR code, a link or the copied pairing. It shows nothing while a wallet is connected.</p>
+<wc44-connect></wc44-connect>
+<p class="muted">Parts: <code>box</code> <code>label</code> <code>wallet</code> <code>wallet-name</code> <code>icon</code> <code>note</code> <code>pair</code> <code>code</code> <code>link</code> <code>copy</code>. Fires <code>wc44-error</code> when connecting or copying fails. The project ID is the one set on the <a href="/">dev dapp</a>.</p>
+<wc44-log></wc44-log>
+<script type="module" src="/site.js"></script>
+</body>
+</html>

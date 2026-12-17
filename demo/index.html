@@ -10,6 +10,7 @@
   :root { color-scheme: dark; }
   body { margin: 0; padding: 16px; background: #0b0d10; color: var(--wc44-fg); font: var(--wc44-font); max-width: 560px; margin-inline: auto; display: grid; gap: 12px; }
   h1 { font-size: 18px; margin: 0; }
+  nav { display: flex; gap: 12px; font-size: .85em; } nav a { color: var(--wc44-accent); }
   section { display: grid; gap: var(--wc44-gap); padding: var(--wc44-pad); background: var(--wc44-bg); border: 1px solid var(--wc44-border); border-radius: var(--wc44-radius); }
   label { font-size: .8em; color: var(--wc44-muted); }
   input, select { width: 100%; box-sizing: border-box; padding: 10px; font: inherit; background: #0b0d10; color: inherit; border: 1px solid var(--wc44-border); border-radius: var(--wc44-radius); }
@@ -21,6 +22,7 @@
 </head>
 <body>
 <h1>wc44 · dev wallet</h1>
+<nav><a href="/widgets/connect">connect</a><a href="/widgets/account">account</a><a href="/widgets/log">log</a><a href="/docs">docs</a></nav>
 
 <section id="setup">
   <label for="pid">Reown project ID</label>

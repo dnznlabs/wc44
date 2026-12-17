@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wc44 · documentation</title>
+<link rel="stylesheet" data-theme href="/themes/dev.css">
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<h1>wc44 · documentation</h1>
+<nav><a href="/">dev dapp</a><a href="/widgets/connect">connect</a><a href="/widgets/account">account</a><a href="/widgets/log">log</a><a href="/docs">docs</a>
+<label class="muted">theme <select data-pick-theme><option value="dev">dev</option><option value="light">light</option></select></label></nav>
+<p>wc44 connects a page to a wallet: one in the browser (EIP-6963), or one on a phone over the WalletConnect relay. Use the library alone and write your own interface, or add the widgets.</p>
+
+<h2>The library alone</h2>
+<pre>import { createWallet, createLocalStore } from '@dnzn/wc44';
+import { qrSvg } from '@dnzn/wc44/qr';
+
+const wallet = createWallet({
+  projectId: '&lt;your Reown project ID&gt;',
+  chains: [1],                      // the first is the default
+  metadata: { name: 'My dapp', url: location.origin },
+  store: createLocalStore('my-dapp'), // survives a reload
+});
+
+await wallet.resume();              // a session from before, or null
+
+// A wallet in this browser:
+const [first] = wallet.wallets();   // more may arrive: wallet.on('wallets', ...)
+const { approval } = await wallet.connect(first.id);
+
+// Or a wallet on a phone:
+const { uri, approval } = await wallet.connect();
+code.innerHTML = qrSvg(uri);        // to scan from a desktop
+wallet.links(uri);                  // [{ name, href }] to tap on the phone itself
+
+const session = await approval;     // { accounts, chains, chain, wallet }
+const signature = await wallet.request({ method: 'personal_sign', params: [message, session.accounts[0]] });
+await wallet.disconnect();</pre>
+<ul>
+<li><code>wallet.on(name, f)</code>: <code>session</code>, <code>accounts</code>, <code>chain</code>, <code>disconnect</code>, <code>status</code> (the relay, <code>online</code> or <code>offline</code>), <code>wallets</code>, <code>error</code>, and <code>result</code>, an answer that arrived after a reload.</li>
+<li><code>wallet.capabilities()</code> resolves to <code>{ relay }</code>. It is <code>false</code> where the browser lacks Ed25519 and X25519 in WebCrypto (below Safari 17, Chrome 137 or Firefox 130, or outside https and <code>localhost</code>); a wallet in the browser still works there.</li>
+<li><code>wallet.wake()</code> is a link that brings the phone wallet to the front for an approval, or <code>null</code>. <code>wallet.via()</code> is <code>'relay'</code>, a browser wallet's id, or <code>null</code>.</li>
+<li>What a wallet says about itself is untrusted. The library keeps a name only as text, a <code>url</code> only with a scheme that cannot run script, and an icon only as <code>https:</code> or <code>data:image/</code>. Show the name as text, never as markup.</li>
+</ul>
+
+<h2>With the widgets</h2>
+<pre>&lt;link rel="stylesheet" href="themes/dev.css"&gt;
+&lt;wc44-connect&gt;&lt;/wc44-connect&gt;
+&lt;wc44-account&gt;&lt;/wc44-account&gt;
+&lt;wc44-log&gt;&lt;/wc44-log&gt;
+
+&lt;script type="module"&gt;
+import { createWallet, createLocalStore } from '@dnzn/wc44';
+import '@dnzn/wc44/widgets';
+
+const wallet = createWallet({ projectId, chains: [1], metadata, store: createLocalStore('my-dapp') });
+for (const e of document.querySelectorAll('wc44-connect,wc44-account,wc44-log')) e.wallet = wallet;
+&lt;/script&gt;</pre>
+<p>Each element takes the wallet through its <code>wallet</code> property and has no attributes. The elements resume a stored session themselves. Signing and sending stay your page's code: call <code>wallet.request()</code>.</p>
+<ul>
+<li><a href="/widgets/connect"><code>&lt;wc44-connect&gt;</code></a>: the picker. Wallets in this browser, and a phone wallet by QR code, link or copied pairing. Empty while a wallet is connected.</li>
+<li><a href="/widgets/account"><code>&lt;wc44-account&gt;</code></a>: the connected wallet, its account, chain and relay status, "Open the wallet to approve" and Disconnect. Empty while none is connected.</li>
+<li><a href="/widgets/log"><code>&lt;wc44-log&gt;</code></a>: a log of the wallet's events. Optional. <code>log.write(...parts)</code> adds a line of your own.</li>
+<li>The event <code>wc44-error</code> bubbles from an element when connecting, copying or disconnecting fails; <code>event.detail</code> is the error.</li>
+</ul>
+
+<h2>Themes</h2>
+<p>A theme is a stylesheet. Two ship, <code>themes/dev.css</code> and <code>themes/light.css</code>; the switch at the top of this page changes one link and no markup. A theme sets these properties, each of which has a default:</p>
+<ul>
+<li><code>--wc44-font</code>: the font shorthand, size and family.</li>
+<li><code>--wc44-fg</code>, <code>--wc44-bg</code>, <code>--wc44-muted</code>, <code>--wc44-border</code>: text, surface, secondary text and borders.</li>
+<li><code>--wc44-accent</code>, <code>--wc44-on-accent</code>: the main buttons and the text on them.</li>
+<li><code>--wc44-radius</code>, <code>--wc44-gap</code>, <code>--wc44-pad</code>: corners, the space between pieces and the space inside them.</li>
+<li><code>--wc44-code</code>: the surface behind the QR code. Keep it light, or cameras will not read the code.</li>
+</ul>
+<p>Every piece an element draws carries a <code>part</code>, so <code>::part()</code> reaches any one of them, for example <code>wc44-connect::part(pair) { text-transform: uppercase }</code>. The parts: <code>box</code>, <code>label</code>, <code>note</code>, <code>wallet</code>, <code>wallet-name</code>, <code>icon</code>, <code>pair</code>, <code>code</code>, <code>link</code>, <code>copy</code>, <code>row</code>, <code>name</code>, <code>via</code>, <code>account</code>, <code>chain</code>, <code>status</code>, <code>wake</code>, <code>disconnect</code>, <code>log</code>.</p>
+<script type="module" src="/site.js"></script>
+</body>
+</html>

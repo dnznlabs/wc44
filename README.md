@@ -45,7 +45,7 @@ Tried 2026-12-15 on an iPhone and the Android emulator ([#18](https://github.com
 | `src/widgets/` | The custom elements `<wc44-connect>`, `<wc44-account>` and `<wc44-log>`, themed through `--wc44-*` properties and `::part()`, with two themes in `themes/`. Packed as `@dnzn/wc44/widgets` and `@dnzn/wc44/themes/dev.css`, `light.css` |
 | `src/adapters/` | What stands behind each port: WebSocket, WebCrypto, `localStorage`, EIP-6963 discovery, and the in-memory ones the tests run on |
 | `npm/` | The npm package `@dnzn/wc44`: its manifest and README, with `lib/` built into it. Not published |
-| `demo/index.html` | The dev wallet: the widgets under the `dev` theme, with signing and sending as its own page code |
+| `demo/` | The dev site: `index.html`, the dev wallet, which is the widgets under the `dev` theme with signing and sending as its own page code; a page for each widget; and `docs.html`, the documentation |
 
 ## Development
 
@@ -54,7 +54,7 @@ Tried 2026-12-15 on an iPhone and the Android emulator ([#18](https://github.com
 ```bash
 make init           # Initialize the development environment (devbox, git hooks)
 make build          # The npm package: built into npm/lib/, packed, and installed from the tarball
-make serve          # The dev wallet on http://localhost:4400/, on the packed library
+make serve          # The dev site on http://localhost:4400/ (the dev dapp, /widgets/<name>, /docs); rebuilds on a change under src/
 make check          # Everything a PR must pass: make test (typecheck first) and make e2e
 make size           # Minified and gzipped size of each module; fails past one chunk
 make help           # List every command

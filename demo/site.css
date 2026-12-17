@@ -1,0 +1,12 @@
+/* The dev site's own pages. They take the theme's properties, so a page changes with the theme. */
+:root { color-scheme: dark; --page: #0b0d10; }
+:root[data-theme=light] { color-scheme: light; --page: #f1efe9; }
+body { margin: 0; padding: 16px; background: var(--page); color: var(--wc44-fg); font: var(--wc44-font); max-width: 640px; margin-inline: auto; display: grid; gap: 12px; }
+h1 { font-size: 1.15em; margin: 0; } h2 { font-size: 1em; margin: 12px 0 0; }
+nav { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .85em; align-items: center; }
+a { color: var(--wc44-accent); }
+p, ul { margin: 0; } li { margin: 2px 0; }
+code, pre { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .85em; }
+pre { margin: 0; padding: var(--wc44-pad); background: var(--wc44-bg); border: 1px solid var(--wc44-border); border-radius: var(--wc44-radius); overflow: auto; }
+select { font: inherit; font-size: .85em; background: var(--wc44-bg); color: inherit; border: 1px solid var(--wc44-border); border-radius: var(--wc44-radius); padding: 2px 6px; }
+.muted { color: var(--wc44-muted); font-size: .85em; }
