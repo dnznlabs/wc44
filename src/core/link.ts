@@ -175,7 +175,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   const secs = () => Math.floor(clock.now() / 1000);
   const pairing = () => { const p = st.pending; return p && p.sent && p.expiry > secs() ? 'wc:' + p.topic + '@2?expiryTimestamp=' + p.expiry + '&relay-protocol=irn&symKey=' + p.key : null; };
   /* A request's id starts with the time it was made, and the wallet is given 300 s for it. */
-  const fresh = (id: number | string) => +id / 1e6 > secs() - 300;
+  const fresh = (id: number | string) => Math.floor(+id / 1000) > clock.now() - 300000;
   const asking = () => Object.keys(st.reqs).filter(fresh).length, told = () => emit('asking', asking());
 
   /* Said once, in plain words, wherever the relay is about to be used: a pairing, a resumed session. */
@@ -263,14 +263,12 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     if (m.method) return request(topic, m);
     if (st.pending && topic === st.pending.topic && m.id === st.pending.id) return proposed(m);
     if (st.session && topic === st.session.topic && st.reqs[m.id]) {
-      const method = st.reqs[m.id]!, late = !fresh(m.id); delete st.reqs[m.id]; save(); told();
-      /* An answer after the request's own five minutes answers nothing: its waiter was told then. */
-      if (late) return;
+      const method = st.reqs[m.id]!; delete st.reqs[m.id]; save(); told();
       const w = waits.get(m.id); waits.delete(m.id);
       const err = m.error ? fail(m.error.message, 'the wallet refused', m.error.code) : null;
       if (w) { if (err) w.reject(err); else w.resolve(m.result); }
-      /* With no waiter the page was reloaded while the wallet had the request, so the answer is
-         an event and the page decides what it meant. */
+      /* With no waiter the page was reloaded, or gave up at five minutes, while the wallet had the
+         request: a sent transaction is still sent, so the answer is an event and the page decides. */
       else emit('result', { id: m.id, method, result: m.result, error: err });
     }
   }
@@ -349,7 +347,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       const s = st.session;
       if (st.pending && st.pending.expiry < secs()) st.pending = null;
       if (s && s.settled) { if (over(s)) st.session = null; else ends(s); }
-      for (const id of Object.keys(st.reqs)) if (!fresh(id) || !st.session) delete st.reqs[id];
+      if (!st.session) st.reqs = {};
       save();
       if (st.session || st.pending) await online();
       return view();
@@ -381,13 +379,17 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     request({ method, params, chain }) {
       const s = live(); if (!s) return Promise.reject(new Error('no wallet connected'));
       if (chain && !(asked(chain) && chainsOf(s).includes(chain))) return Promise.reject(new Error('the wallet has not approved chain ' + chain));
-      const id = payloadId(); st.reqs[id] = method; save(); told();
+      /* Kept past its five minutes, so a late answer still arrives as `result`; only the newest fifty. */
+      const id = payloadId(), ids = Object.keys(st.reqs); st.reqs[id] = method;
+      if (ids.length > 49) delete st.reqs[ids.sort((a, b) => +a - +b)[0]!];
+      save(); told();
       const p = new Promise((resolve, reject) => waits.set(id, { resolve, reject }));
       publish(s.topic, { id, jsonrpc: '2.0', method: 'wc_sessionRequest', params: { request: { method, params, expiryTimestamp: secs() + 300 }, chainId: 'eip155:' + (chain || s.chain) } }, 1108, 300, true)
         .catch(e => gone(e));
       /* The wallet was given five minutes; so is whoever waits on it. */
-      const gone = (e: Error) => { if (!st.reqs[id]) return; delete st.reqs[id]; save(); told(); const w = waits.get(id); waits.delete(id); if (w) w.reject(e); };
-      clock.after(300000, () => gone(new Error('the wallet did not answer')));
+      const gone = (e: Error, keep?: boolean) => { const w = waits.get(id); waits.delete(id); if (!keep) delete st.reqs[id]; save(); told(); if (w) w.reject(e); };
+      /* The waiter is told at five minutes; the id stays, and `asking()` stops counting it. */
+      clock.after(300000, () => gone(new Error('the wallet did not answer'), true));
       return Object.assign(p, { id });
     },
     async switch(chain) {

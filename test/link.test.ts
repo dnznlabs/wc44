@@ -691,7 +691,7 @@ test('a relay that never opens is given up on', async () => {
   assert.deepEqual(socks.map(m => m.closed), [true]);
 });
 
-test('a request the wallet never answers is given up on after its five minutes, and a late answer answers nothing', async () => {
+test('a request the wallet never answers is given up on after its five minutes, and a late answer is an event', async () => {
   const clock = createMemoryClock(AT);
   const { link, w, store } = await settled({}, clock, () => null);
   const told: number[] = [], results: unknown[] = []; link.on('asking', n => told.push(n)); link.on('result', r => results.push(r));
@@ -703,11 +703,21 @@ test('a request the wallet never answers is given up on after its five minutes, 
 
   await assert.rejects(waiting, /the wallet did not answer/);
   assert.equal(link.asking(), 0);
-  assert.deepEqual(JSON.parse(store.get()!).reqs, {});
-  w.send({ id, jsonrpc: '2.0', result: '0xlate' }, 1109);
-  await quiet();
-  assert.deepEqual(results, []);
   assert.equal(told.at(-1), 0);
+  w.send({ id, jsonrpc: '2.0', result: '0xhash' }, 1109);
+  await quiet();
+  assert.deepEqual(results, [{ id, method: 'eth_sendTransaction', result: '0xhash', error: null }]);
+  assert.deepEqual(JSON.parse(store.get()!).reqs, {});
+});
+
+test('only the newest fifty requests are kept for a late answer', async () => {
+  const { link, store } = await settled({}, createMemoryClock(AT), () => null);
+  const ids = Array.from({ length: 51 }, () => { const r = link.request({ method: 'personal_sign' }); r.catch(() => {}); return String(r.id); });
+  await quiet();
+
+  const kept = Object.keys(JSON.parse(store.get()!).reqs);
+
+  assert.deepEqual(kept.sort(), ids.slice(1).sort());
 });
 
 test('a pairing nobody takes rejects its approval when it expires', async () => {
