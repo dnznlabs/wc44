@@ -6,7 +6,7 @@ Milestones run in order. A milestone is done when every acceptance criterion in 
 
 | Milestone | Goal | Status |
 |:----------|:-----|:-------|
-| [M01 — The core, in TypeScript](milestones/m01/MILESTONE.md) | The prototype's protocol confirmed on real phones, then rewritten in strict TypeScript behind ports, with types, packed but not published, still one chunk | closing |
+| [M01 — The core, in TypeScript](milestones/m01/MILESTONE.md) | The prototype's protocol confirmed on real phones, then rewritten in strict TypeScript behind ports, with types, packed but not published, still one chunk | closed 2026-12-16 |
 | M02 — Widgets, themes and the dev site | Web components themed by CSS variables, with the dev wallet as one theme; `make serve` serves the dev dapp, one page per widget and a documentation page, all as plain static pages | not started |
 | M03 — Public | The Reown project settled, the repository public, and `@dnzn/wc44` published from CI with npm provenance | not started |
 | M04 — On chain | wc44's own dapp on the dnzn design base, stored on chain through `add.sh onchain-dapp ../design-base` and served at `wc44.dnzn.dev` by gw44, with the domain verified for the relay | not started |

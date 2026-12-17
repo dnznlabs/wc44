@@ -1,6 +1,6 @@
 # M01 — The core, in TypeScript
 
-Status: closing · updated 2026-12-15 · criteria 2–7 merged; the phone matrix is recorded in #18, on an iPhone and the Android emulator, which stands in for a phone (ROADMAP § Decisions 8). Coinbase Wallet is dropped (#19, closed); six link rows are to be re-run after #23, two of them closing #20
+Status: closed 2026-12-16 at `4d0d044` · the phone matrix is recorded in #18, on an iPhone and the Android emulator, which stands in for a phone (ROADMAP § Decisions 8). Criterion 1's run on the prototype was not made; #18 is the one recorded run. Coinbase Wallet is dropped (#19) and Trust is reached by its app scheme (#20). Carried into M02: #10
 
 The prototype's protocol is confirmed against the wallets people hold, on real phones. Then the library is rewritten in strict TypeScript behind ports, as gw44 is (decision 1), with its types, and packed as `@dnzn/wc44` but not published. A developer can use it standalone, with no widget. When this milestone closes, the Product Owner holds a library whose interface M02's widgets can be built on, proven on real devices both before and after the rewrite, and still storable in one chunk. It comes first because everything later is built on this interface, and the phone matrix that opens it is the one check that could send the core back to the drawing board.
 
