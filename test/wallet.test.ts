@@ -1,6 +1,7 @@
 // The front: which way a wallet is reached, and what is remembered about it.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createMemoryClock } from '../src/adapters/clock/memory.ts';
 import { createSystemClock } from '../src/adapters/clock/system.ts';
 import { createWebCrypto, createWebRandom } from '../src/adapters/crypto/webcrypto.ts';
 import { createMemoryRelay } from '../src/adapters/socket/memory.ts';
@@ -480,4 +481,80 @@ test('an announcement\'s fields are taken as text, and one with no rdns is not l
   for (const info of [{ rdns: 'a.fake', name: { toString: () => 'Odd' }, icon: 7 }, { rdns: 9, name: 'No id' }]) win.dispatchEvent(Object.assign(new Event('eip6963:announceProvider'), { detail: { info, provider: p } }));
 
   assert.deepEqual(wallets.list().map(({ id, name, icon }) => ({ id, name, icon })), [{ id: 'a.fake', name: 'Odd', icon: null }]);
+});
+
+/** A provider whose answer to `method` waits until `release` is called, or for ever. */
+function holding(method: string) {
+  const { p } = provider();
+  let release: () => void = () => {};
+  const asked: string[] = [];
+  const held: Provider = { ...p, request: a => { asked.push(a.method); return a.method === method ? new Promise(r => { release = () => r(p.request(a)); }) : p.request(a); } };
+  return { p: held, calls: asked, release: () => release() };
+}
+
+test('a browser wallet approved after another was connected answers nothing', async () => {
+  const slow = holding('eth_requestAccounts'), b = roaming(11155111);
+  const { wallet } = setup([ext(slow.p, 'a.fake'), ext(b.p, 'b.fake')]);
+  const first = (await wallet.connect('a.fake')).approval;
+  await (await wallet.connect('b.fake')).approval;
+
+  slow.release();
+
+  await assert.rejects(first, /another wallet was connected/);
+  assert.equal(wallet.via(), 'b.fake');
+  assert.equal(await wallet.request({ method: 'personal_sign' }), '0xfeed');
+  assert.deepEqual(slow.calls.filter(m => m === 'personal_sign'), []);
+});
+
+test('a browser wallet approved after a disconnect or a relay pairing answers nothing', async () => {
+  for (const after of ['disconnect', 'pairing'] as const) {
+    const slow = holding('eth_requestAccounts');
+    const { wallet } = setup([ext(slow.p)]);
+    const first = (await wallet.connect('example.fake')).approval;
+    if (after === 'disconnect') await wallet.disconnect(); else await wallet.connect();
+
+    slow.release();
+
+    await assert.rejects(first, /another wallet was connected/);
+    assert.notEqual(wallet.via(), 'example.fake');
+  }
+});
+
+test('a browser wallet that never answers gives up a resume at fifteen seconds and a prompt at five minutes', async () => {
+  const quiet = holding('eth_accounts'), locked = holding('eth_requestAccounts');
+  const clock = createMemoryClock(1_800_000_000_000), store = createMemoryStore(JSON.stringify({ via: 'example.fake', wc: null }));
+  const ports = { store, transport: createMemoryRelay().transport, clock, ...CRYPTO };
+  const resumed = composeWallet(OPTS, { ...ports, wallets: createMemoryWallets([ext(quiet.p)]) }), asked = composeWallet(OPTS, { ...ports, store: createMemoryStore(), wallets: createMemoryWallets([ext(locked.p)]) });
+  const first = resumed.resume(); first.catch(() => {});
+  const approval = (await asked.connect('example.fake')).approval;
+  await tick();
+
+  clock.advance(15000);
+  await assert.rejects(first, /did not answer/);
+  const second = resumed.resume(); second.catch(() => {});
+  clock.advance(285000);
+
+  await assert.rejects(approval, /did not answer/);
+  assert.notEqual(second, first);
+  assert.deepEqual(quiet.calls, ['eth_accounts', 'eth_accounts']);
+});
+
+test('a browser wallet that keeps moving off the page\'s chains is asked back once for each chain', async () => {
+  const { p, switches, fire } = roaming(11155111, false);
+  const { wallet } = setup([ext(p)]);
+  await (await wallet.connect('example.fake')).approval;
+
+  for (const c of ['0x1', '0x5', '0x1', '0x5']) fire('chainChanged', c);
+  fire('chainChanged', '0xaa36a7'); fire('chainChanged', '0x1');
+
+  assert.deepEqual(switches(), ['0xaa36a7', '0xaa36a7', '0xaa36a7']);
+});
+
+test('discovery lists at most twenty wallets', () => {
+  const win = new EventTarget() as WalletWindow, p: Provider = { request: async () => null };
+  const wallets = createBrowserWallets(win);
+
+  for (let i = 0; i < 25; i++) win.dispatchEvent(Object.assign(new Event('eip6963:announceProvider'), { detail: { info: { rdns: 'w' + i, name: 'W' + i }, provider: p } }));
+
+  assert.equal(wallets.list().length, 20);
 });

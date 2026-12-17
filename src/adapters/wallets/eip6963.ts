@@ -12,8 +12,9 @@ export function createBrowserWallets(win: WalletWindow | null = (globalThis as {
   if (win) {
     win.addEventListener('eip6963:announceProvider', e => {
       const d: Announcement = (e as CustomEvent).detail || {};
-      /* An announcement is any script's to make, so its fields are taken as text and nothing else. */
-      if (d.info && d.provider && typeof d.info.rdns === 'string' && !found.has(d.info.rdns)) { found.set(d.info.rdns, { id: d.info.rdns, name: String(d.info.name), icon: typeof d.info.icon === 'string' ? d.info.icon : null, provider: d.provider }); watchers.forEach(f => f()); }
+      /* An announcement is any script's to make, so its fields are taken as text and nothing else,
+         and only the first twenty wallets are listed. */
+      if (d.info && d.provider && typeof d.info.rdns === 'string' && !found.has(d.info.rdns) && found.size < 20) { found.set(d.info.rdns, { id: d.info.rdns, name: String(d.info.name), icon: typeof d.info.icon === 'string' ? d.info.icon : null, provider: d.provider }); watchers.forEach(f => f()); }
     });
     /* A wallet answers during the dispatch itself, so the listener above is in place first. */
     win.dispatchEvent(new Event('eip6963:requestProvider'));

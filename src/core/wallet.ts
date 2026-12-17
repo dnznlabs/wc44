@@ -2,7 +2,7 @@
 // the relay, by a link on a phone or a code to scan on a desktop.
 import { createEmitter, type Emitter } from './emitter.ts';
 import { type Ask, type Asked, type Capabilities, ACCOUNT, composeWalletLink, type LinkEvents, type LinkOptions, type LinkPorts, safeIcon, type Session, type WalletLink } from './link.ts';
-import type { BrowserWallet, WalletSource } from './ports.ts';
+import type { BrowserWallet, Clock, WalletSource } from './ports.ts';
 
 export interface WalletInfo { id: string; name: string; icon: string | null }
 
@@ -41,25 +41,33 @@ type Via = Pick<WalletLink, 'session' | 'wake' | 'asking' | 'request' | 'switch'
 
 /** A wallet the browser itself carries (an extension, or a wallet app's own browser), wrapped to
     look like a link. */
-function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[], emit: Emitter<WalletEvents>['emit'], live: () => boolean) {
+function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[], emit: Emitter<WalletEvents>['emit'], live: () => boolean, clock: Clock) {
   let s: Session | null = null, wired = false;
+  /* A locked wallet may never answer, so a question asked with no prompt has fifteen seconds and a
+     prompt five minutes. A request is not cut short: its prompt stays open in the wallet, which may
+     still sign or send, and an answer thrown away could be a transaction sent twice. */
+  const within = <T>(p: Promise<T>, ms: number) => new Promise<T>((ok, no) => { clock.after(ms, () => no(new Error('the wallet did not answer'))); p.then(ok, no); });
+  const ask = (method: string, ms = 15000) => within(provider.request({ method }), ms);
   /* A provider is somebody else's code answering in the page, so what it says is checked as a
      relay wallet's is: an account is an address, a chain a positive whole number. */
   const addresses = (v: unknown): string[] => (Array.isArray(v) ? v : []).filter(a => typeof a === 'string' && ACCOUNT.test(a));
   const SWITCH = 'wallet_switchEthereumChain';
-  /* The session always shows the chain the wallet is really on. A browser wallet's request cannot
-     name a chain, so off the page's chains it is asked to come back, and until it does only
-     a switch or an added chain passes (#51). A refusal is the wallet's answer: the page may ask again. */
-  const move = (chain: number) => provider.request({ method: SWITCH, params: [{ chainId: '0x' + chain.toString(16) }] });
-  const on = (c: unknown) => { const chain = Number(c); if (!s || !live() || s.chain === chain || !Number.isSafeInteger(chain) || chain < 1) return; s.chain = chain; s.chains = [chain]; emit('chain', chain); if (!chains.includes(chain)) move(chains[0]!).catch(() => {}); };
+  /* The session shows the chain the wallet last said it is on: the wallet signs, so its word is all
+     a page has. A browser wallet's request cannot name a chain, so off the page's chains it is asked
+     to come back, once for each chain it goes to until it is back, and until then only a switch or
+     an added chain passes (#51). A refusal is the wallet's answer: the page may ask again. */
+  const away = new Set<number>();
+  const move = (chain: number) => within(provider.request({ method: SWITCH, params: [{ chainId: '0x' + chain.toString(16) }] }), 300000);
+  const back = (chain: number) => { if (chains.includes(chain)) away.clear(); else if (!away.has(chain)) { away.add(chain); move(chains[0]!).catch(() => {}); } };
+  const on = (c: unknown) => { const chain = Number(c); if (!s || !live() || s.chain === chain || !Number.isSafeInteger(chain) || chain < 1) return; s.chain = chain; s.chains = [chain]; emit('chain', chain); back(chain); };
   async function open(silent: boolean): Promise<Session | null> {
-    const accounts = addresses(await provider.request({ method: silent ? 'eth_accounts' : 'eth_requestAccounts' }));
+    const accounts = addresses(await (silent ? ask('eth_accounts') : ask('eth_requestAccounts', 300000)));
     if (!accounts.length) { s = null; return null; }
-    const chain = Number(await provider.request({ method: 'eth_chainId' }));
+    const chain = Number(await ask('eth_chainId'));
     if (!Number.isSafeInteger(chain) || chain < 1) throw new Error('the wallet gave no chain');
     s = { accounts, chains: [chain], chain, wallet: { name, icons: safeIcon(icon) ? [icon] : [] } };
     /* Only when the user asked to connect: a page that is merely loading raises no prompt. */
-    if (!silent && !chains.includes(chain)) move(chains[0]!).catch(() => {});
+    if (!silent) { away.clear(); back(chain); }
     if (!wired && provider.on) {
       wired = true;
       /* An empty list is the wallet withdrawing every account; a list with nothing valid in it is ignored. */
@@ -80,7 +88,7 @@ function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[],
     async switch(chain: number) {
       if (!s) throw new Error('no wallet connected');
       if (!chains.includes(chain)) throw new Error('this page did not ask for chain ' + chain);
-      await move(chain); on(await provider.request({ method: 'eth_chainId' }));
+      await move(chain); on(await ask('eth_chainId'));
     },
     /* An extension keeps the site connected until its permission is withdrawn. The page is told
        first and the wallet is not waited on: one that is locked may never answer, and one that
@@ -113,8 +121,8 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
   /* One for each wallet, kept, because a provider's listeners cannot be taken off again; only the
      one the record names is listened to. */
   const made = new Map<string, ReturnType<typeof injectedLink>>();
-  const link = (d: BrowserWallet) => made.get(d.id) || (made.set(d.id, injectedLink(d, o.chains, emit, () => rec.via === d.id)), made.get(d.id)!);
-  let inj: ReturnType<typeof injectedLink> | null = null, resuming: Promise<Session | null> | null = null;
+  const link = (d: BrowserWallet) => made.get(d.id) || (made.set(d.id, injectedLink(d, o.chains, emit, () => rec.via === d.id, rest.clock)), made.get(d.id)!);
+  let inj: ReturnType<typeof injectedLink> | null = null, resuming: Promise<Session | null> | null = null, attempt = 0;
   const list = (): WalletInfo[] => wallets.list().map(({ id, name, icon }) => ({ id, name, icon: safeIcon(icon) ? icon : null }));
   const find = (id: string | null) => wallets.list().find(x => x.id === id);
   const active = (): Via | null => (rec.via === 'relay' ? relay : rec.via ? inj : null);
@@ -130,12 +138,15 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
       if (id) {
         const d = find(id); if (!d) throw new Error('that wallet is not in this browser');
         const l = link(d);
-        /* Only an approval changes the way in, and it ends whatever the relay had: a session, or a pairing still on offer. */
-        const approval = l.open(false).then(s => { if (!s) throw new Error('the wallet gave no account'); inj = l; rec.via = id; save(); relay.disconnect().catch(() => {}); emit('session', s); return s; });
+        /* Only an approval changes the way in, and it ends whatever the relay had: a session, or a
+           pairing still on offer. Only the newest attempt may: one overtaken by another connect or a
+           disconnect while its prompt was open answers nothing. */
+        const n = ++attempt;
+        const approval = l.open(false).then(s => { if (n !== attempt) throw new Error('another wallet was connected'); if (!s) throw new Error('the wallet gave no account'); inj = l; rec.via = id; save(); relay.disconnect().catch(() => {}); emit('session', s); return s; });
         approval.catch(() => {});
         return { approval };
       }
-      return relay.connect();
+      attempt++; return relay.connect();
     },
     /* Calls made while one is under way share its result, so a wallet in the browser is asked once
        however many parts of a page resume it. */
@@ -153,7 +164,7 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
     request(q) { const a = active(); return a ? a.request(q) : Promise.reject(new Error('no wallet connected')); },
     async switch(chain) { const a = active(); if (!a) throw new Error('no wallet connected'); await a.switch(chain); },
     /* Started before the record is cleared, so a browser wallet's own `disconnect` is still heard. */
-    async disconnect() { const a = active(), gone = a && a.disconnect(); rec.via = null; save(); await gone; },
+    async disconnect() { attempt++; const a = active(), gone = a && a.disconnect(); rec.via = null; save(); await gone; },
     close() { relay.close(); },
   };
 }
