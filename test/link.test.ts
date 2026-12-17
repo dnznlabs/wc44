@@ -9,7 +9,7 @@ import { createSystemClock } from '../src/adapters/clock/system.ts';
 import { createWebCrypto, createWebRandom } from '../src/adapters/crypto/webcrypto.ts';
 import { createMemoryRelay, type MemoryRelay } from '../src/adapters/socket/memory.ts';
 import { createMemoryStore } from '../src/adapters/store/memory.ts';
-import { composeWalletLink, type LinkPorts } from '../src/core/link.ts';
+import { composeWalletLink, type LinkPorts, safeIcon, safeUrl } from '../src/core/link.ts';
 import type { Clock } from '../src/core/ports.ts';
 
 const CRYPTO = { crypto: createWebCrypto(), random: createWebRandom() };
@@ -251,6 +251,50 @@ test('a settle keeps only accounts that are an address on a numbered chain, and 
   assert.deepEqual(session.wallet, { description: 'd', icons: ['https://wallet.example/i.png'] });
 });
 
+test('a wallet\'s url is kept as safeUrl passes it, and its icons as safeIcon does', async () => {
+  const values: unknown[] = ['https://wallet.example', ' https://wallet.example/a ', 'http://wallet.example', 'wallet://open', 'javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'java\tscript:alert(1)', 'data:text/html,<script>alert(1)</script>', 'data:image/svg+xml,<svg/>', 'DATA:image/png;base64,AAAA', 'https://wallet.example/i.png', 'HTTPS://wallet.example/i.png', ' https://wallet.example/i.png', 'blob:https://x/1', 'file:///etc/passwd', 'vbscript:x', '//wallet.example', 'wallet.example', '', '<img src=x onerror=alert(1)>', 7, null, { toString: () => 'https://x' }, ['https://x']];
+
+  for (const url of values) {
+    const { link, relay } = setup();
+    const { uri, approval } = await link.connect();
+    wallet(relay, uri, () => null, { metadata: { url, icons: values } });
+
+    const { wallet: kept } = await approval;
+
+    assert.equal(kept.url, safeUrl(url));
+    assert.deepEqual(kept.icons, values.filter(safeIcon));
+  }
+});
+
+test('an update that names no valid account is ignored: the accounts stay and no event follows', async () => {
+  const { link, relay } = setup();
+  const { uri, approval } = await link.connect();
+  const w = wallet(relay, uri, m => (m === 'personal_sign' ? { result: '0xsig' } : null));
+  await approval;
+  const events: string[][] = []; link.on('accounts', a => events.push(a));
+
+  for (const [i, namespaces] of [undefined, {}, { eip155: { accounts: [] } }, { eip155: { accounts: ['eip155:1:<img src=x>', 'solana:1:' + ADDR, 7] } }, { solana: { accounts: ['solana:1:' + ADDR] } }].entries()) w.send({ id: 500 + i, jsonrpc: '2.0', method: 'wc_sessionUpdate', params: { namespaces } }, 1104);
+  await link.request({ method: 'personal_sign', params: [] });
+
+  assert.deepEqual(link.session()!.accounts, [ADDR]);
+  assert.deepEqual(events, []);
+});
+
+test('an update that names a valid account replaces the accounts and says so', async () => {
+  const { link, relay } = setup();
+  const { uri, approval } = await link.connect();
+  const w = wallet(relay, uri, () => null);
+  await approval;
+  const events: string[][] = []; link.on('accounts', a => events.push(a));
+  const other = '0x' + '1'.repeat(40);
+
+  w.send({ id: 600, jsonrpc: '2.0', method: 'wc_sessionUpdate', params: { namespaces: { eip155: { accounts: ['eip155:1:' + other] } } } }, 1104);
+  await until(() => events.length);
+
+  assert.deepEqual(events, [[other]]);
+  assert.deepEqual(link.session()!.accounts, [other]);
+});
+
 test('a chain event that is not a positive whole number changes nothing', async () => {
   const { link, relay } = setup();
   const { uri, approval } = await link.connect();
@@ -277,7 +321,7 @@ test('a message with nothing the protocol names is an error event, and the sessi
   w.send(null, 1110);
 
   assert.equal(await link.request({ method: 'personal_sign', params: [] }), '0xsig');
-  assert.deepEqual(link.session()!.accounts, []);
+  assert.deepEqual(link.session()!.accounts, [ADDR]);
   assert.ok(errors.length >= 1);
 });
 
