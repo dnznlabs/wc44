@@ -15,6 +15,7 @@ A page stored on chain pays for every byte it loads, and so does everyone who de
 | `@walletconnect/sign-client` 2.26.1 | 440.1 KB | 133.6 KB | 6 | 27.4 M |
 | `wc44.js` | 15.1 KB | 6.3 KB | 1 | 1.3 M |
 | `wc44.js` and `qr.js` | 18.0 KB | 7.7 KB | 1 | 1.6 M |
+| `wc44.js`, `qr.js` and `widgets.js` | 23.6 KB | 9.8 KB | 1 | 2.0 M |
 
 Measured 2026-12-17 with `make size`: esbuild, minified, then gzip at level 9; 1 KB is 1,024 bytes. Gas is the gzipped size at 200 gas a byte, the code deposit alone. The official figure is the client with no interface; the modal usually shipped with it is extra.
 
@@ -41,6 +42,7 @@ Tried 2026-12-15 on an iPhone and the Android emulator ([#18](https://github.com
 | `src/index.ts` | What a page imports: `createWallet()` over browser wallets and the relay, and `createWalletLink()`, the relay client by itself. Packed as `@dnzn/wc44` |
 | `src/core/` | The protocol, with no I/O of its own: the relay client, the envelope and its cipher, the relay sign-in, and `ports.ts`, everything it reaches outside for |
 | `src/core/qr.ts` | The QR code for a pairing link, a module of its own. Packed as `@dnzn/wc44/qr` |
+| `src/widgets/` | The custom elements `<wc44-connect>`, `<wc44-account>` and `<wc44-log>`, themed through `--wc44-*` properties and `::part()`. Packed as `@dnzn/wc44/widgets` |
 | `src/adapters/` | What stands behind each port: WebSocket, WebCrypto, `localStorage`, EIP-6963 discovery, and the in-memory ones the tests run on |
 | `npm/` | The npm package `@dnzn/wc44`: its manifest and README, with `lib/` built into it. Not published |
 | `demo/index.html` | The dev wallet: connect, sign, send, and a log of everything that passes |

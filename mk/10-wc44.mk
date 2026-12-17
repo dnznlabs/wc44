@@ -5,7 +5,7 @@ export WC44_PORT
 # Four programs with different globals: Node (core, memory adapters, tools, tests), a page (the
 # library's surface and its browser adapters), the browser test, and a consumer of the package with
 # neither Node's types nor a page's.
-TSCONFIGS := tsconfig.json tsconfig.dom.json tsconfig.e2e.json tsconfig.pack.json
+TSCONFIGS := tsconfig.json tsconfig.dom.json tsconfig.e2e.json tsconfig.pack.json tsconfig.pack-dom.json
 
 .PHONY: build serve typecheck test e2e check size browsers clean
 

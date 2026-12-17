@@ -1,8 +1,8 @@
 // Builds the npm package and installs it where the repository's own programs import it from.
 //   node tools/build.ts
-// npm/lib/ gets the two modules a page loads, minified, since they are what a contract stores:
-// wc44.js, the library, and qr.js, the QR code, separate so a page that draws none does not pay for
-// it; and their types. The package is then packed as npm would pack it and unpacked into
+// npm/lib/ gets the modules a page loads, minified, since they are what a contract stores:
+// wc44.js, the library; qr.js, the QR code, separate so a page that draws none does not pay for
+// it; widgets.js, the custom elements, separate for the same reason; and their types. The package is then packed as npm would pack it and unpacked into
 // node_modules/@dnzn/wc44, so the tests, the dev wallet and `make size` all read the tarball's
 // files and not the build's.
 import { execFileSync } from 'node:child_process';
@@ -19,6 +19,15 @@ await build({
   outdir: out,
   bundle: true, minify: true, format: 'esm', target: 'es2022', legalComments: 'none', logLevel: 'warning',
 });
+/* The widgets are a module of their own, and draw the code with the page's copy of qr.js beside
+   them rather than a second one bundled in. */
+await build({
+  absWorkingDir: process.cwd(),
+  entryPoints: { widgets: 'src/widgets/index.ts' },
+  outdir: out,
+  bundle: true, minify: true, format: 'esm', target: 'es2022', legalComments: 'none', logLevel: 'warning',
+  plugins: [{ name: 'qr-beside', setup(b) { b.onResolve({ filter: /core\/qr\.ts$/ }, () => ({ path: './qr.js', external: true })); } }],
+});
 // npm packs a licence only from the package's own directory.
 await copyFile('LICENSE', 'npm/LICENSE');
 
@@ -34,6 +43,7 @@ for (const name of await readdir(types, { recursive: true })) {
 // A declaration beside each module, under the module's own name.
 await writeFile(`${out}/wc44.d.ts`, "export * from './types/index.js';\n");
 await writeFile(`${out}/qr.d.ts`, "export * from './types/core/qr.js';\n");
+await writeFile(`${out}/widgets.d.ts`, "export * from './types/widgets/index.js';\n");
 
 await rm(tmp, { recursive: true, force: true }); await mkdir(tmp, { recursive: true });
 const [packed] = JSON.parse(execFileSync('npm', ['pack', './npm', '--json', '--pack-destination', tmp], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })) as [{ filename: string }];
