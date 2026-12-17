@@ -298,6 +298,36 @@ test('an update that names a valid account replaces the accounts and says so', a
   assert.deepEqual(link.session()!.accounts, [other]);
 });
 
+test('an update after an accounts event wins: the newest valid list is the session\'s', async () => {
+  const { link, relay } = setup();
+  const { uri, approval } = await link.connect();
+  const w = wallet(relay, uri, () => null);
+  await approval;
+  const events: string[][] = []; link.on('accounts', a => events.push(a));
+  const first = '0x' + '1'.repeat(40), second = '0x' + '2'.repeat(40);
+
+  w.send({ id: 700, jsonrpc: '2.0', method: 'wc_sessionEvent', params: { event: { name: 'accountsChanged', data: ['eip155:1:' + first] }, chainId: 'eip155:1' } }, 1110);
+  w.send({ id: 701, jsonrpc: '2.0', method: 'wc_sessionUpdate', params: { namespaces: { eip155: { accounts: ['eip155:1:' + second] } } } }, 1104);
+  await until(() => events.length === 2);
+
+  assert.deepEqual(events, [[first], [second]]);
+  assert.deepEqual(link.session()!.accounts, [second]);
+});
+
+test('an accounts event that names no valid address changes nothing', async () => {
+  const { link, relay } = setup();
+  const { uri, approval } = await link.connect();
+  const w = wallet(relay, uri, m => (m === 'personal_sign' ? { result: '0xsig' } : null));
+  await approval;
+  const events: string[][] = []; link.on('accounts', a => events.push(a));
+
+  for (const [i, data] of [[], ['eip155:1:0xabc', 7], 'x', null].entries()) w.send({ id: 800 + i, jsonrpc: '2.0', method: 'wc_sessionEvent', params: { event: { name: 'accountsChanged', data }, chainId: 'eip155:1' } }, 1110);
+  await link.request({ method: 'personal_sign', params: [] });
+
+  assert.deepEqual(link.session()!.accounts, [ADDR]);
+  assert.deepEqual(events, []);
+});
+
 test('a chain event that is not a positive whole number changes nothing', async () => {
   const { link, relay } = setup();
   const { uri, approval } = await link.connect();
