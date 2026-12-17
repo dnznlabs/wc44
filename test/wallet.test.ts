@@ -9,9 +9,10 @@ import { createBrowserWallets, type WalletWindow } from '../src/adapters/wallets
 import { createMemoryWallets } from '../src/adapters/wallets/memory.ts';
 import type { BrowserWallet, Provider } from '../src/core/ports.ts';
 import { composeWallet } from '../src/core/wallet.ts';
+import { handWallet } from './hand-wallet.ts';
 
 const CRYPTO = { crypto: createWebCrypto(), random: createWebRandom() };
-const ADDR = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
+const ADDR = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8', OTHER = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
 const OPTS = { projectId: 'test', chains: [11155111], metadata: { name: 'unit' } };
 
 function provider(accounts: string[] = [ADDR]) {
@@ -152,9 +153,9 @@ test('the browser wallet\'s own events move the session, and losing every accoun
   const seen: unknown[] = [];
   wallet.on('chain', c => seen.push(c)); wallet.on('accounts', a => seen.push(a)); wallet.on('disconnect', () => seen.push('gone'));
 
-  fire('chainChanged', '0x1'); fire('accountsChanged', ['0xabc']); fire('accountsChanged', []);
+  fire('chainChanged', '0x1'); fire('accountsChanged', [OTHER]); fire('accountsChanged', []);
 
-  assert.deepEqual(seen, [1, ['0xabc'], 'gone']);
+  assert.deepEqual(seen, [1, [OTHER], 'gone']);
   assert.equal(wallet.session(), null);
 });
 
@@ -363,4 +364,115 @@ test('switch refuses a chain the page did not ask for without asking the wallet,
 
   assert.deepEqual(switches(), ['0x2105']);
   assert.equal(wallet.session()!.chain, 11155111);
+});
+
+const tick = () => new Promise(r => setTimeout(r, 5));
+
+test('a pairing left for a browser wallet is withdrawn, and settling it later changes nothing', async () => {
+  const { p } = provider();
+  const { wallet, relay } = setup([ext(p)]);
+  const { uri } = await wallet.connect();
+  const seen: string[] = [];
+  for (const name of ['session', 'accounts', 'chain', 'status', 'error', 'disconnect'] as const) wallet.on(name, () => seen.push(name));
+
+  await (await wallet.connect('example.fake')).approval;
+  handWallet(relay, uri!, () => ({ result: '0xbad' }));
+  for (let i = 0; i < 20; i++) await tick();
+
+  assert.equal(wallet.pairing(), null);
+  assert.equal(wallet.via(), 'example.fake');
+  assert.deepEqual(wallet.session()!.accounts, [ADDR]);
+  assert.deepEqual(seen, ['session']);
+  assert.equal(await wallet.request({ method: 'personal_sign' }), '0xfeed');
+});
+
+test('a relay session is ended when a browser wallet is connected in its place', async () => {
+  const { p } = provider();
+  const { wallet, relay } = setup([ext(p)]);
+  const { uri, approval } = await wallet.connect();
+  const w = handWallet(relay, uri!, () => ({ result: '0xbad' }));
+  await approval;
+
+  await (await wallet.connect('example.fake')).approval;
+  const seen: unknown[] = [];
+  wallet.on('accounts', a => seen.push(a)); wallet.on('disconnect', () => seen.push('gone'));
+  w.send({ id: 5, jsonrpc: '2.0', method: 'wc_sessionEvent', params: { event: { name: 'accountsChanged', data: ['eip155:11155111:' + OTHER] } } }, 1110);
+  for (let i = 0; i < 20; i++) await tick();
+
+  assert.deepEqual(seen, []);
+  assert.equal(wallet.via(), 'example.fake');
+  assert.deepEqual(wallet.session()!.accounts, [ADDR]);
+  assert.equal(await wallet.request({ method: 'personal_sign' }), '0xfeed');
+});
+
+test('a second browser wallet takes over, and the first one\'s events are no longer heard', async () => {
+  const a = roaming(11155111), b = roaming(11155111);
+  const { wallet } = setup([ext(a.p, 'a.fake'), ext(b.p, 'b.fake')]);
+  await (await wallet.connect('a.fake')).approval;
+  await (await wallet.connect('b.fake')).approval;
+  await (await wallet.connect('a.fake')).approval;
+  await (await wallet.connect('b.fake')).approval;
+  const seen: unknown[] = [];
+  wallet.on('chain', c => seen.push(c)); wallet.on('accounts', c => seen.push(c)); wallet.on('disconnect', () => seen.push('gone'));
+
+  a.fire('chainChanged', '0x1'); a.fire('accountsChanged', []);
+
+  assert.deepEqual(seen, []);
+  assert.deepEqual(a.switches(), []);
+  assert.equal(wallet.via(), 'b.fake');
+});
+
+test('a request that names a chain the browser wallet is not on is refused, not sent', async () => {
+  const { p, asked } = roaming(11155111);
+  const wallet = two([ext(p)]);
+  await (await wallet.connect('example.fake')).approval;
+  asked.length = 0;
+
+  await assert.rejects(wallet.request({ method: 'eth_sendTransaction', params: [{}], chain: 8453 }), /on chain 11155111, not 8453/);
+  const same = await wallet.request({ method: 'personal_sign', chain: 11155111 });
+
+  assert.equal(same, '0xfeed');
+  assert.deepEqual(asked.map(q => q.method), ['personal_sign']);
+});
+
+test('only a switch or an added chain passes while a browser wallet is off the page\'s chains', async () => {
+  const { p, asked } = roaming(1, false);
+  const { wallet } = setup([ext(p)]);
+  await (await wallet.connect('example.fake')).approval;
+  asked.length = 0;
+
+  await assert.rejects(wallet.request({ method: 'wallet_sendCalls' }), /did not ask for/);
+  await wallet.request({ method: 'wallet_addEthereumChain', params: [{}] });
+
+  assert.deepEqual(asked.map(q => q.method), ['wallet_addEthereumChain']);
+});
+
+test('what a browser wallet calls an account is kept only if it is an address, and a chain only if it is a number', async () => {
+  const answers: { [method: string]: unknown } = { eth_requestAccounts: [ADDR, 7, '0xabc', null], eth_chainId: '0xaa36a7' };
+  const handlers: { [event: string]: (v: unknown) => void } = {};
+  const p: Provider = { request: async ({ method }) => answers[method], on(event, f) { handlers[event] = f; } };
+  const { wallet } = setup([ext(p)]);
+  const first = [...(await (await wallet.connect('example.fake')).approval).accounts];
+  const seen: unknown[] = [];
+  wallet.on('accounts', a => seen.push(a)); wallet.on('disconnect', () => seen.push('gone'));
+
+  handlers['accountsChanged']!([OTHER, {}]); handlers['accountsChanged']!(null);
+
+  assert.deepEqual(first, [ADDR]);
+  assert.deepEqual(seen, [[OTHER], 'gone']);
+  for (const [accounts, chain, why] of [['nobody', '0x1', /gave no account/], [[ADDR], 'mainnet', /gave no chain/], [[ADDR], '0x0', /gave no chain/]] as const) {
+    const q: Provider = { request: async ({ method }) => (method === 'eth_chainId' ? chain : accounts) };
+    const fresh = setup([ext(q)]);
+    await assert.rejects((await fresh.wallet.connect('example.fake')).approval, why);
+    assert.equal(fresh.wallet.via(), null);
+  }
+});
+
+test('an announcement\'s fields are taken as text, and one with no rdns is not listed', () => {
+  const win = new EventTarget() as WalletWindow, p: Provider = { request: async () => null };
+  const wallets = createBrowserWallets(win);
+
+  for (const info of [{ rdns: 'a.fake', name: { toString: () => 'Odd' }, icon: 7 }, { rdns: 9, name: 'No id' }]) win.dispatchEvent(Object.assign(new Event('eip6963:announceProvider'), { detail: { info, provider: p } }));
+
+  assert.deepEqual(wallets.list().map(({ id, name, icon }) => ({ id, name, icon })), [{ id: 'a.fake', name: 'Odd', icon: null }]);
 });

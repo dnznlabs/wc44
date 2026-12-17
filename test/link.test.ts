@@ -1,21 +1,20 @@
 // The relay client through the memory relay, with the wallet's side played by hand over the
 // official client's own cipher and key agreement.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { decrypt, deriveSymKey, encrypt, generateKeyPair } from '@walletconnect/utils';
+import { decrypt, encrypt } from '@walletconnect/utils';
 import { createMemoryClock } from '../src/adapters/clock/memory.ts';
 import { createSystemClock } from '../src/adapters/clock/system.ts';
 import { createWebCrypto, createWebRandom } from '../src/adapters/crypto/webcrypto.ts';
-import { createMemoryRelay, type MemoryRelay } from '../src/adapters/socket/memory.ts';
+import { createMemoryRelay } from '../src/adapters/socket/memory.ts';
 import { createMemoryStore } from '../src/adapters/store/memory.ts';
 import { composeWalletLink, type LinkPorts, safeIcon, safeUrl } from '../src/core/link.ts';
 import type { Clock } from '../src/core/ports.ts';
+import { ADDR, handWallet as wallet, sha } from './hand-wallet.ts';
 
 const CRYPTO = { crypto: createWebCrypto(), random: createWebRandom() };
-const ADDR = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8', OTHER = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
+const OTHER = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
 const OPTS = { projectId: 'test', chains: [1, 8453], metadata: { name: 'unit', url: 'https://dapp.example' } };
-const sha = (hex: string) => createHash('sha256').update(Buffer.from(hex, 'hex')).digest('hex');
 const tick = () => new Promise(r => setTimeout(r, 5));
 const until = async (f: () => unknown) => { for (let i = 0; i < 400 && !f(); i++) await tick(); assert.ok(f(), 'timed out'); };
 
@@ -23,30 +22,6 @@ function setup(clock: Clock = createSystemClock()) {
   const relay = createMemoryRelay(), store = createMemoryStore();
   const ports: LinkPorts = { store, transport: relay.transport, clock, ...CRYPTO };
   return { relay, store, ports, link: composeWalletLink(OPTS, ports) };
-}
-
-/** A wallet: approves the proposal in `uri`, settles a session, and answers requests with `answer`. */
-function wallet(relay: MemoryRelay, uri: string, answer: (method: string) => { result?: unknown; error?: { code: number; message: string } } | null, says: { metadata?: unknown; accounts?: unknown } = {}) {
-  const peer = relay.peer(), pairing = uri.slice(3, 67), symKey = new URL(uri.replace('wc:', 'wc://')).searchParams.get('symKey')!;
-  const kp = generateKeyPair(), seen: { method: string; chainId: string }[] = [];
-  let topic = '', key = '';
-  const send = (t: string, k: string, o: unknown, tag: number) => peer.publish(t, encrypt({ symKey: k, message: JSON.stringify(o) }), tag);
-  peer.subscribe(pairing, message => {
-    const p = JSON.parse(decrypt({ symKey, encoded: message }));
-    key = deriveSymKey(kp.privateKey, p.params.proposer.publicKey); topic = sha(key);
-    peer.subscribe(topic, m => {
-      const q = JSON.parse(decrypt({ symKey: key, encoded: m }));
-      if (q.method !== 'wc_sessionRequest') return;
-      seen.push({ method: q.params.request.method, chainId: q.params.chainId });
-      const a = answer(q.params.request.method); if (a) send(topic, key, { id: q.id, jsonrpc: '2.0', ...a }, 1109);
-    });
-    send(pairing, symKey, { id: p.id, jsonrpc: '2.0', result: { relay: { protocol: 'irn' }, responderPublicKey: kp.publicKey } }, 1101);
-    send(topic, key, { id: 77, jsonrpc: '2.0', method: 'wc_sessionSettle', params: {
-      relay: { protocol: 'irn' }, expiry: 4_000_000_000, controller: { publicKey: kp.publicKey, metadata: says.metadata || { name: 'Hand Wallet', redirect: { native: 'hand://' } } },
-      namespaces: { eip155: { accounts: says.accounts || ['eip155:8453:' + ADDR, 'eip155:1:' + ADDR], methods: [], events: [] } },
-    } }, 1102);
-  });
-  return { seen, proposalOn: pairing, send: (o: unknown, tag: number) => send(topic, key, o, tag), topic: () => topic };
 }
 
 test('connect gives a pairing link whose topic is the hash of its key, good for five minutes', async () => {

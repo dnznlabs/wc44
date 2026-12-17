@@ -90,9 +90,10 @@ export interface WalletLink {
   /** Moves the session to another of the page's chains the wallet approved. The wallet is not
       asked: each request names its chain. */
   switch(chain: number): Promise<void>;
+  /** Ends the session, and withdraws a pairing still on offer. */
+  disconnect(): Promise<void>;
   /** Stops this client without ending the session: the stored record still resumes it. */
   close(): void;
-  disconnect(): Promise<void>;
 }
 
 interface Namespaces { eip155?: { accounts?: string[] } }
@@ -116,7 +117,8 @@ const WALLETS = [
 ] as const;
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
-const ACCOUNT = /^0x[0-9a-f]{40}$/i, UNSAFE = /^(javascript|data|vbscript|blob|file)$/i;
+export const ACCOUNT = /^0x[0-9a-f]{40}$/i;
+const UNSAFE = /^(javascript|data|vbscript|blob|file)$/i;
 /* An account as CAIP-10 on an EVM chain, or null. */
 const caip = (v: unknown): [chain: number, account: string] | null => { const m = /^eip155:([1-9]\d{0,15}):(0x[0-9a-f]{40})$/i.exec(String(v)); return m ? [Number(m[1]), m[2]!] : null; };
 /* A link the page may put in an anchor: absolute, and with a scheme that cannot run script in the
@@ -327,6 +329,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     },
     close() { closed = true; if (ws) ws.close(); },
     async disconnect() {
+      /* A pairing still on offer goes too: its link stops being worth anything to whoever holds it. */
+      if (st.pending) { st.pending = null; save(); settle(null, new Error('the pairing was withdrawn')); }
       const s = st.session; if (!s) return;
       await publish(s.topic, { id: payloadId(), jsonrpc: '2.0', method: 'wc_sessionDelete', params: { code: 6000, message: 'User disconnected.' } }, 1112, 86400).catch(() => {});
       drop();
