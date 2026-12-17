@@ -1,7 +1,7 @@
 // The package as npm would pack it: what it lists, what it exports, and that it depends on nothing.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const root = new URL('..', import.meta.url).pathname;
@@ -41,4 +41,19 @@ test('the package depends on nothing at run time', () => {
 
 test('the installed copy is the build, byte for byte', () => {
   for (const f of ['wc44.js', 'qr.js', 'widgets.js', 'wc44.d.ts', 'qr.d.ts', 'widgets.d.ts', 'themes/dev.css', 'themes/light.css']) assert.deepEqual(readFileSync(root + 'node_modules/@dnzn/wc44/lib/' + f), readFileSync(root + 'npm/lib/' + f), f);
+});
+
+test('the build refuses to run with anything in npm/ but the package\'s own four, before it writes', () => {
+  const before = readFileSync(root + 'npm/lib/wc44.js');
+  writeFileSync(root + 'npm/.npmrc', 'ignore-scripts=false\n');
+  let out = '';
+  try { execFileSync(process.execPath, ['tools/build.ts'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { out = String((e as { stderr: string }).stderr); }
+  finally { rmSync(root + 'npm/.npmrc'); }
+
+  assert.match(out, /npm\/ holds what the package must not: \.npmrc/);
+  assert.deepEqual(readFileSync(root + 'npm/lib/wc44.js'), before);
+});
+
+test('the build reaches no compiler or package through npx', () => {
+  assert.doesNotMatch(readFileSync(root + 'tools/build.ts', 'utf8'), /['"]npx['"]/);
 });
