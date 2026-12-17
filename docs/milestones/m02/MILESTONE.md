@@ -1,6 +1,6 @@
 # M02 — Widgets, themes and the dev site
 
-Status: closed 2026-12-17 at `bf3a50b` · criterion 11, the phone matrix through the widgets, is recorded in #41: all thirteen rows and the checks by eye ticked by the Product Owner, on an iPhone and the Android emulator (ROADMAP § Decisions 8). The device, browser and wallet versions the criterion asks for were not written down. Carried into M03: #51
+Status: closed 2026-12-17 at `bf3a50b` · criterion 11, the phone matrix through the widgets, is recorded in #41: all thirteen rows and the checks by eye ticked by the Product Owner. The devices and the browser and wallet versions the criterion asks for were not written down. Carried into M03: #51
 
 When this milestone closes, M01's library has a standard set of widgets that drop into any page and are themed by a stylesheet alone, the dev wallet is rebuilt as one theme of them, and `make serve` serves a dev dapp, one page per widget and a documentation page, all plain static pages (decisions 2 and 3). It comes before M03 because what M03 publishes is the library together with its widgets. Publishing the core first would make `0.x` an interface the widgets then break.
 
