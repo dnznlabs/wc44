@@ -1,6 +1,6 @@
 # M03 — Public
 
-Status: draft 2026-12-17 · not ruled; the questions under § Needs from the Product Owner are open
+Status: ruled 2026-12-17 · in progress; the rulings still to come are under § Needs from the Product Owner
 
 When this milestone closes, anyone can run `npm install @dnzn/wc44` and get the library and its widgets, built by CI from a public repository, with npm provenance tying the tarball to the commit it was built from. Before that, the code that ships goes through a self-audit, everything the switch to public would expose is reviewed and ruled, the Reown project is settled (decision 5), and the interface is read once more before it is frozen. It comes before M04 because a page stored on chain links its own source at a commit, and because `wc44.dnzn.dev` can be registered with Reown only once that project exists (ROADMAP § Order).
 
@@ -32,14 +32,14 @@ Every command runs from the repo root through `devbox run --`. Baseline at `09ef
 
 ## Needs from the Product Owner
 
-- **The route**, criterion 1, ruled first: this repository as itself, or a clean one.
-- **A ruling on every row of the exposure review**, criterion 2. One is known now: whether his address on 39 commits is public as it is. It cannot be fixed forward; if it cannot be public, the route is the clean one.
+- **The route**, criterion 1: this repository as itself, or a clean one. Ruled 2026-12-17 to be decided after criterion 2's list.
+- **A ruling on every row of the exposure review**, criterion 2. One is ruled: his address on 39 commits is fine in public history (2026-12-17).
 - **The interface ruling**, criterion 4: his read of the list, with any renames.
-- **A ruling on each audit finding that is not fixed**, criterion 6.
+- **A ruling on each audit finding that is not fixed**, criterion 6. The first run's are ruled on #59 (2026-12-17).
 - **The Reown project**, criterion 7: created under an account of his choosing.
-- **The npm scope:** that `@dnzn` is his on npm, the granular token for the first version, the promotion of the staged publish, and the trusted publisher afterwards. Only the scope's owner can do these.
-- **The first version number.** Proposed: `0.1.0`.
-- **The door**, criterion 9: whether outsiders can open issues and pull requests from the first day.
+- **The npm scope:** `@dnzn` is his on npm (2026-12-17). Still his: the granular token for the first version, the promotion of the staged publish, and the trusted publisher afterwards. Only the scope's owner can do these.
+- **The first version number:** `0.1.0`, ruled 2026-12-17.
+- **The door**, criterion 9: closed at first, ruled 2026-12-17. Issues and pull requests from outsiders are off on the first day, and private vulnerability reporting is the way in until he opens them.
 - **Making the repository public**, criterion 9: his action, after criteria 1 to 8.
 - **The tag**, criterion 10: his word to push it.
 - **One phone**, criterion 12.
