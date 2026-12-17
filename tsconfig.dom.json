@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "lib": ["es2024", "dom"], "types": [] },
-  "include": ["src/index.ts"],
+  "include": ["src/index.ts", "src/widgets"],
   "exclude": []
 }
