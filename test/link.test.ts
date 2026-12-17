@@ -217,6 +217,52 @@ for (const scheme of ['javascript:', 'JavaScript:', '  javascript:', 'java\tscri
   });
 }
 
+test('a pairing offered is given again until it is answered, and by a link made later on the same store', async () => {
+  const { link, relay, ports } = setup();
+  const before = link.pairing();
+  const { uri, approval } = await link.connect();
+  const offered = link.pairing(), reloaded = composeWalletLink(OPTS, ports).pairing();
+
+  wallet(relay, uri, () => null); await approval;
+
+  assert.equal(before, null); assert.equal(offered, uri); assert.equal(reloaded, uri); assert.equal(link.pairing(), null);
+});
+
+test('a pairing past its time is not offered', async () => {
+  const clock = createMemoryClock(1_800_000_000_000), { link } = setup(clock);
+  const { uri } = await link.connect();
+
+  const offered = link.pairing(); clock.advance(301_000);
+
+  assert.equal(offered, uri); assert.equal(link.pairing(), null);
+});
+
+test('asking counts the requests the wallet has not answered, and says so each time it changes', async () => {
+  const { link, relay } = setup();
+  const { uri, approval } = await link.connect();
+  wallet(relay, uri, method => (method === 'eth_chainId' ? { result: '0x1' } : null));
+  await approval;
+  const told: number[] = []; link.on('asking', n => told.push(n));
+
+  link.request({ method: 'personal_sign', params: [] }).catch(() => {});
+  const waiting = link.asking();
+  await link.request({ method: 'eth_chainId', params: [] });
+
+  assert.equal(waiting, 1); assert.deepEqual(told, [1, 2, 1]); assert.equal(link.asking(), 1);
+});
+
+test('a request the wallet has had for longer than it was given is no longer counted', async () => {
+  const clock = createMemoryClock(1_800_000_000_000), { link, relay } = setup(clock);
+  const { uri, approval } = await link.connect();
+  wallet(relay, uri, () => null);
+  await approval;
+  link.request({ method: 'personal_sign', params: [] }).catch(() => {});
+
+  const before = link.asking(); clock.advance(301_000);
+
+  assert.equal(before, 1); assert.equal(link.asking(), 0);
+});
+
 test('wake prefers a wallet\'s own scheme to its https link', async () => {
   const { link, relay } = setup();
   const { uri, approval } = await link.connect();

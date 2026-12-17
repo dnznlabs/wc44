@@ -11,7 +11,7 @@ import jsQR from 'jsqr';
 import { PNG } from 'pngjs';
 import { startRelay } from '../relay.ts';
 
-const PORT = 18560, WEB = 18561, ADDR = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8', ICON = 'https://wallet.example/i.png';
+const PORT = 18560, WEB = 18561, ADDR = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8', ICON = 'https://wallet.example/i.png', SHORT = ADDR.slice(0, 6) + '…' + ADDR.slice(-4);
 const HOSTILE = '<img src=x onerror=alert(1)><b>Bold</b> & co';
 const relay = startRelay(PORT);
 const lib = (name: string) => readFile(new URL('../../node_modules/@dnzn/wc44/lib/' + name, import.meta.url));
@@ -50,12 +50,12 @@ const hostile = await official({ name: HOSTILE, description: 'x', url: 'javascri
 
 const exe = process.env['WC44_CHROMIUM'];
 const browser = await chromium.launch({ ...(exe ? { executablePath: exe } : {}), args: ['--no-sandbox'] });
-const ctx = await browser.newContext({ viewport: { width: 800, height: 1000 } });
+const ctx = await browser.newContext({ viewport: { width: 800, height: 1000 }, permissions: ['clipboard-read', 'clipboard-write'] });
 const errors: string[] = [];
 /* The icon's host does not exist, and a dialog is the hostile wallet's script having run. */
 await ctx.route('https://wallet.example/**', r => r.abort());
 
-type Host = HTMLElement & { wallet: { session(): { wallet: { url?: string; icons?: string[] } } | null; wake(): string | null } };
+type Host = HTMLElement & { wallet: { session(): { wallet: { url?: string; icons?: string[] } } | null; wake(): string | null; request(q: { method: string; params: unknown[] }): Promise<unknown> } };
 const text = (page: Page, sel: string) => page.textContent(sel);
 const shown = (page: Page, tag: string) => page.evaluate(t => document.querySelector(t)!.shadowRoot!.querySelectorAll('*').length, tag);
 /* Criterion 9: everything a keyboard or a pointer can use is a button or a link, and has a name. */
@@ -67,7 +67,7 @@ async function usable(page: Page, least: number): Promise<void> {
   assert.ok(found.length >= least, 'controls: ' + found.length);
   for (const f of found) { assert.match(f.tag, /^(BUTTON|A)$/); assert.ok(f.name, 'a control with no name'); }
   /* Criterion 5: a theme reaches every piece, so every piece has a part. The code's own SVG is one piece. */
-  const bare = await page.evaluate(() => [...document.querySelectorAll('wc44-connect,wc44-account,wc44-log')].flatMap(h => [...h.shadowRoot!.querySelectorAll('*')]).filter(e => !e.getAttribute('part') && !e.closest('[part=code]')).map(e => e.tagName));
+  const bare = await page.evaluate(() => [...document.querySelectorAll('wc44-connect,wc44-account,wc44-log')].flatMap(h => [...h.shadowRoot!.querySelectorAll('*')]).filter(e => !e.getAttribute('part') && !e.closest('[part=code],[part=copy-account]')).map(e => e.tagName));
   assert.deepEqual(bare, []);
 }
 
@@ -120,9 +120,11 @@ assert.equal(await page.evaluate(() => document.activeElement!.shadowRoot!.activ
 await page.keyboard.press('Enter');
 await page.waitForSelector('wc44-account [part=name]');
 assert.equal(await text(page, 'wc44-account [part=name]'), 'Fake Extension'); assert.equal(await text(page, 'wc44-account [part=via]'), 'in this browser');
-assert.equal(await text(page, 'wc44-account [part=account]'), ADDR); assert.equal(await text(page, 'wc44-account [part=chain]'), '11155111');
+assert.equal(await text(page, 'wc44-account [part=account]'), SHORT); assert.equal(await text(page, 'wc44-account [part=chain]'), '11155111');
+await page.click('wc44-account [part=copy-account]'); await page.waitForSelector('wc44-account [part=copy-account][data-ok]');
+assert.equal(await page.evaluate(() => navigator.clipboard.readText()), ADDR);
 assert.equal(await shown(page, 'wc44-connect'), 0);
-await usable(page, 1);
+await usable(page, 2);
 console.log('ok  a wallet in the browser is connected through <wc44-connect> with Tab and Enter alone');
 /* The same wallet set again, as a framework does on each render, adds no second listener. */
 await page.evaluate(() => { for (const e of document.querySelectorAll<Host>('wc44-connect,wc44-account,wc44-log')) { const w = e.wallet; e.wallet = w; e.wallet = w; } });
@@ -135,9 +137,10 @@ console.log('ok  Disconnect on the page ends it, and all three elements notice')
 
 async function pair(): Promise<string> {
   await page.click('wc44-connect [part=pair]');
-  await page.waitForSelector('wc44-connect [part=link]');
+  await page.waitForSelector('wc44-connect [part=copy]');
   assert.equal(await page.evaluate(() => document.activeElement!.shadowRoot!.activeElement!.getAttribute('part')), 'copy');
-  return (await page.$$eval('wc44-connect [part=link]', a => a.map(x => x.getAttribute('href')!))).at(-1)!;
+  await page.click('wc44-connect [part=copy]');
+  return page.evaluate(() => navigator.clipboard.readText());
 }
 /* What <wc44-account> puts where a browser would follow or load it, against what the library kept. */
 const linked = () => page.evaluate(() => {
@@ -147,20 +150,26 @@ const linked = () => page.evaluate(() => {
 
 const uri = await pair();
 assert.match(uri, /^wc:/);
-assert.deepEqual(await page.$$eval('wc44-connect [part=link]', a => a.map(x => x.textContent)), ['MetaMask', 'Trust', 'Rainbow', 'Any wallet']);
+/* This page is not on a phone: no wallet app is here for a link to open. */
+assert.equal(await page.$$eval('wc44-connect [part=link]', a => a.length), 0);
 { const png = PNG.sync.read(await (await page.$('wc44-connect [part=code]'))!.screenshot());
   const got = jsQR(new Uint8ClampedArray(png.data), png.width, png.height);
   assert.equal(got && got.data, uri); }
-await usable(page, 6);
-console.log('ok  <wc44-connect> offers the code, which reads back as the pairing, the links and a copy button');
+await usable(page, 2);
+console.log('ok  <wc44-connect> offers the code, which reads back as the pairing, and a copy button, and no links off a phone');
 await plain.pair({ uri });
 await page.waitForSelector('wc44-account [part=name]');
 assert.equal(await text(page, 'wc44-account [part=name]'), 'Test Wallet'); assert.equal(await text(page, 'wc44-account [part=via]'), 'by relay');
-assert.equal(await text(page, 'wc44-account [part=account]'), ADDR); assert.equal(await text(page, 'wc44-account [part=status]'), 'online');
-assert.deepEqual(await linked(), { href: ['https://wallet.example', 'testwallet://'], src: [ICON], kept: { url: 'https://wallet.example', icon: ICON, wake: 'testwallet://' } });
+assert.equal(await text(page, 'wc44-account [part=account]'), SHORT); assert.equal(await text(page, 'wc44-account [part=status]'), 'online');
+assert.deepEqual(await linked(), { href: ['https://wallet.example'], src: [ICON], kept: { url: 'https://wallet.example', icon: ICON, wake: 'testwallet://' } });
 const plainCount = await shown(page, 'wc44-account');
 await usable(page, 3);
 console.log('ok  the official wallet pairs over the relay through the elements alone');
+/* This wallet answers no request, so one asked of it stays waiting, and the way back to it appears. */
+await page.evaluate(() => { document.querySelector<Host>('wc44-account')!.wallet.request({ method: 'personal_sign', params: [] }).catch(() => {}); });
+await page.waitForSelector('wc44-account [part=wake]');
+assert.equal(await page.getAttribute('wc44-account [part=wake]', 'href'), 'testwallet://');
+console.log('ok  the link back to the wallet is shown once a request is waiting on it');
 await page.reload();
 await page.waitForSelector('wc44-account [part=name]');
 assert.equal(await text(page, 'wc44-account [part=name]'), 'Test Wallet'); assert.equal(await shown(page, 'wc44-connect'), 0);
@@ -176,7 +185,37 @@ assert.equal(await text(page, 'wc44-account [part=name]'), HOSTILE);
 assert.equal(await shown(page, 'wc44-account'), plainCount);
 const got = await linked();
 assert.deepEqual(got.kept, { url: null, icon: ICON, wake: 'testwallet://' });
-assert.deepEqual(got.href, ['testwallet://']); assert.deepEqual(got.src, [ICON]);
+assert.deepEqual(got.href, []); assert.deepEqual(got.src, [ICON]);
 console.log('ok  a hostile wallet\'s name is text, its link and bad icons are gone, and nothing more is rendered');
+
+{ /* On a phone with no wallet in the browser the picker pairs unasked, and offers the wallet apps as well as the code. */
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const held = await phone.newPage(); held.on('pageerror', e => errors.push(e.message));
+  await held.goto(url);
+  await held.waitForSelector('wc44-connect [part=link]');
+  assert.deepEqual(await held.$$eval('wc44-connect [part=link]', a => a.map(x => x.textContent)), ['MetaMask', 'Trust', 'Rainbow', 'Any wallet']);
+  const last = (await held.$$eval('wc44-connect [part=link]', a => a.map(x => x.getAttribute('href')!))).at(-1)!;
+  const png = PNG.sync.read(await (await held.$('wc44-connect [part=code]'))!.screenshot());
+  const read = jsQR(new Uint8ClampedArray(png.data), png.width, png.height);
+  assert.match(last, /^wc:/); assert.equal(read && read.data, last); assert.equal(await held.$('wc44-connect [part=pair]'), null);
+  console.log('ok  on a phone <wc44-connect> starts the pairing itself, and shows the code and the links to wallet apps');
+  /* A phone may reload the page while its user is in the wallet: the pairing offered is the one still offered, and the wallet's answer to it lands. */
+  await held.reload();
+  await held.waitForSelector('wc44-connect [part=link]');
+  assert.equal((await held.$$eval('wc44-connect [part=link]', a => a.map(x => x.getAttribute('href')!))).at(-1), last);
+  await plain.pair({ uri: last });
+  await held.waitForSelector('wc44-account [part=name]');
+  assert.equal(await held.textContent('wc44-account [part=name]'), 'Test Wallet');
+  console.log('ok  after a reload the same pairing is offered, and a wallet that approves it is connected');
+  /* With `manual` the picker waits to be asked, on a phone as anywhere. */
+  await held.click('wc44-account [part=disconnect]');
+  await held.evaluate(() => { localStorage.clear(); });
+  await held.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => document.querySelector('wc44-connect')!.setAttribute('manual', '')); });
+  await held.reload();
+  await held.waitForSelector('wc44-connect [part=pair]'); await held.waitForTimeout(500);
+  assert.equal(await held.$('wc44-connect [part=link]'), null);
+  console.log('ok  with the attribute manual the picker on a phone starts nothing unasked');
+  await phone.close();
+}
 assert.deepEqual(errors, []);
 await browser.close(); await relay.close(); host.close(); process.exit(0);
