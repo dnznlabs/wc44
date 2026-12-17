@@ -42,6 +42,16 @@ Ruled by Denizen on Telegram on 2026-12-17, on [#29](https://github.com/dnznlabs
 
 9. **M02's widget set is three elements: `<wc44-connect>`, `<wc44-account>` and `<wc44-log>`.** `<wc44-connect>` is the picker: browser wallets, the QR code, the links and a copy button. `<wc44-account>` shows the wallet, account, chain and relay status, with "Open the wallet to approve" and Disconnect. `<wc44-log>` is the event log, which a page may leave out. Signing and sending stay page code, the dev wallet's included. Rejected: one `<wc44-wallet>` element with attributes hiding its parts, because a site could not place the account and the picker apart; and adding `<wc44-sign>` and `<wc44-send>`, because what a dapp signs or sends is its own, so every real site would replace them while they still added size and became public interface at M03.
 
+Asked for by Denizen on 2026-12-17 after using the widgets on a phone, and built by him in [#48](https://github.com/dnznlabs/wc44/pull/48):
+
+10. **On a phone, the widgets offer what a phone can use, and nothing else.** Decision 9's three elements and its boundary are unchanged. What two of them show is refined:
+    - **Pairing on its own.** On a phone or tablet (`(hover: none) and (pointer: coarse)`) with no wallet in the browser, `<wc44-connect>` starts the relay pairing itself the first time it is on screen, once. It waits for `resume()` and leaves alone a pairing already offered (`Wallet.pairing()`), so a tab the phone reloads while its user is in the wallet keeps the pairing they approved. The attribute `manual` turns this off.
+    - **Wallet links only where they open something.** Links to wallet apps are shown only on a phone. The code and the copy button are shown everywhere.
+    - **The way back only when there is something to approve.** "Open the wallet to approve" is shown only while a request waits (`Wallet.asking()`).
+    - **The account** is shown shortened, with the whole of it in `title` and a button that copies it.
+
+    **Cost, accepted:** a phone visitor's page connects to the Reown relay, a third party, as it loads, with no action from them, and each such visit counts against the project ID. `manual` is what a page that does not want that uses. Rejected: pairing only on the button, as before, which on a phone with no wallet in the browser is one extra tap on the only path there is.
+
 ## Findings carried forward
 
 - **The QR code uses one fixed mask** instead of the best of eight (`AGENTS.md` § Gotchas). It is valid and reads back at every size tested. It stays as it is unless a camera in M01's device matrix fails to read it, which would make choosing among the eight M02's work.
