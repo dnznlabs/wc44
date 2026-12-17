@@ -1,6 +1,6 @@
 # M02 — Widgets, themes and the dev site
 
-Status: not started · updated 2026-12-17 · criteria accepted; the widget set ruled (decision 9)
+Status: in progress · updated 2026-12-17 · criteria 1–10 merged at `b2b53d0`; criterion 11, the phones, is the Product Owner's run, recorded in #41
 
 When this milestone closes, M01's library has a standard set of widgets that drop into any page and are themed by a stylesheet alone, the dev wallet is rebuilt as one theme of them, and `make serve` serves a dev dapp, one page per widget and a documentation page, all plain static pages (decisions 2 and 3). It comes before M03 because what M03 publishes is the library together with its widgets. Publishing the core first would make `0.x` an interface the widgets then break.
 
