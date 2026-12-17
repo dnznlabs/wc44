@@ -87,6 +87,9 @@ export interface WalletLink {
   /** How many requests the wallet has yet to answer: when it is not 0, `wake()` leads to something to approve. */
   asking(): number;
   request(q: Ask): Asked;
+  /** Moves the session to another of the page's chains the wallet approved. The wallet is not
+      asked: each request names its chain. */
+  switch(chain: number): Promise<void>;
   /** Stops this client without ending the session: the stored record still resumes it. */
   close(): void;
   disconnect(): Promise<void>;
@@ -316,6 +319,11 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       publish(s.topic, { id, jsonrpc: '2.0', method: 'wc_sessionRequest', params: { request: { method, params, expiryTimestamp: secs() + 300 }, chainId: 'eip155:' + (chain || s.chain) } }, 1108, 300, true)
         .catch(e => { delete st.reqs[id]; save(); told(); const w = waits.get(id); waits.delete(id); if (w) w.reject(e); });
       return Object.assign(p, { id });
+    },
+    async switch(chain) {
+      const s = st.session; if (!s || !s.settled) throw new Error('no wallet connected');
+      if (!asked(chain) || !chainsOf(s).includes(chain)) throw new Error('the wallet has not approved chain ' + chain);
+      if (s.chain !== chain) { s.chain = chain; save(); emit('chain', chain); }
     },
     close() { closed = true; if (ws) ws.close(); },
     async disconnect() {
