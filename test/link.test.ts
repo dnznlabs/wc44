@@ -9,7 +9,9 @@ import { createWebCrypto, createWebRandom } from '../src/adapters/crypto/webcryp
 import { createMemoryRelay } from '../src/adapters/socket/memory.ts';
 import { createMemoryStore } from '../src/adapters/store/memory.ts';
 import { composeWalletLink, type LinkPorts, safeIcon, safeUrl } from '../src/core/link.ts';
-import type { Clock } from '../src/core/ports.ts';
+import { open, seal } from '../src/core/cipher.ts';
+import { createEmitter } from '../src/core/emitter.ts';
+import type { Clock, Socket } from '../src/core/ports.ts';
 import { ADDR, handWallet as wallet, sha } from './hand-wallet.ts';
 
 const CRYPTO = { crypto: createWebCrypto(), random: createWebRandom() };
@@ -505,9 +507,9 @@ test('switch refuses a chain the wallet left out of its approval', async () => {
 });
 
 const event = (id: number, name: string, data: unknown) => ({ id, jsonrpc: '2.0', method: 'wc_sessionEvent', params: { event: { name, data }, chainId: 'eip155:1' } });
-const settled = async (says: Parameters<typeof wallet>[3] = {}, clock?: Clock) => {
+const settled = async (says: Parameters<typeof wallet>[3] = {}, clock?: Clock, answer: Parameters<typeof wallet>[2] = () => ({ result: '0xfeed' })) => {
   const s = setup(clock), { uri, approval } = await s.link.connect();
-  const w = wallet(s.relay, uri, () => ({ result: '0xfeed' }), says);
+  const w = wallet(s.relay, uri, answer, says);
   return { ...s, w, approval, session: says.hold ? null : await approval.catch(() => null) };
 };
 const quiet = async () => { for (let i = 0; i < 20; i++) await tick(); };
@@ -571,9 +573,10 @@ test('a refusal that comes after the wallet gave its key does not end the pairin
 
 test('a settle with nobody on the page\'s chains, or with no end, is refused and leaves no session', async () => {
   for (const says of [{ accounts: ['eip155:10:' + ADDR] }, { accounts: ['nobody'] }, { expiry: undefined }, { expiry: 0 }, { expiry: 'never' }, { expiry: 1 }]) {
-    const { link, approval, store } = await settled({ ...says, hold: false });
+    const { link, approval, store, relay } = await settled({ ...says, hold: false });
 
     await assert.rejects(approval, /approved no account on this page's chains/);
+    await until(() => relay.published.some(m => m.tag === 1112));
     assert.equal(link.session(), null);
     assert.equal(JSON.parse(store.get()!).session, null);
   }
@@ -641,8 +644,162 @@ test('a stored record that is not the shape this client writes is no record', as
   good.link.close();
   const from = (v: unknown) => composeWalletLink(OPTS, { ...good.ports, store: createMemoryStore(typeof v === 'string' ? v : JSON.stringify(v)) });
 
-  const bad = [{ ...rec, reqs: null }, { ...rec, session: { ...rec.session, key: 'zz' } }, { ...rec, session: { ...rec.session, chain: undefined } }, { ...rec, session: { ...rec.session, topic: 'x'.repeat(5000) } }, { ...rec, pending: { topic: 1 } }, { ...rec, rk: 7 }, [], 'null', '7'];
+  const bad = [{ ...rec, reqs: null }, { ...rec, session: { ...rec.session, key: 'zz' } }, { ...rec, session: { ...rec.session, chain: undefined } }, { ...rec, session: { ...rec.session, topic: 'x'.repeat(5000) } }, { ...rec, pending: { topic: 1 } }, { ...rec, session: { ...rec.session, done: 'x' } }, { ...rec, rk: 7 }, [], 'null', '7'];
 
   assert.deepEqual(from(text).session()!.accounts, [ADDR]);
   for (const v of bad) { const link = from(v); assert.equal(link.session(), null); assert.equal(link.asking(), 0); assert.equal(link.pairing(), null); }
+});
+
+/** A socket that opens when `opens`, and answers nothing. */
+function mute(opens = true): Socket & { closed: boolean } {
+  let state = 0;
+  const sock: Socket & { closed: boolean } = {
+    get readyState() { return state; }, closed: false,
+    onopen: null, onmessage: null, onerror: null, onclose: null,
+    send() {}, close() { if (state === 3) return; state = 3; sock.closed = true; queueMicrotask(() => sock.onclose && sock.onclose()); },
+  };
+  if (opens) queueMicrotask(() => { state = 1; if (sock.onopen) sock.onopen(); });
+  return sock;
+}
+const AT = 1_800_000_000_000;
+const stepping = async (clock: { advance(ms: number): void }, seconds: number) => { for (let i = 0; i < seconds; i++) { clock.advance(1000); await tick(); } };
+
+test('a relay that opens and then answers nothing is hung up on, and the next call starts afresh', async () => {
+  const clock = createMemoryClock(AT), relay = createMemoryRelay(), socks: ReturnType<typeof mute>[] = [];
+  let dead = true;
+  const link = composeWalletLink(OPTS, { store: createMemoryStore(), clock, ...CRYPTO, transport: url => { if (!dead) return relay.transport(url); const m = mute(); socks.push(m); return m; } });
+  const first = link.connect(); first.catch(() => {});
+  await quiet();
+
+  clock.advance(15000);
+
+  await assert.rejects(first, /the relay did not answer/);
+  assert.deepEqual(socks.map(m => m.closed), [true]);
+  dead = false;
+  assert.match((await link.connect()).uri, /^wc:/);
+});
+
+test('a relay that never opens is given up on', async () => {
+  const clock = createMemoryClock(AT), socks: ReturnType<typeof mute>[] = [];
+  const link = composeWalletLink(OPTS, { store: createMemoryStore(), clock, ...CRYPTO, transport: () => { const m = mute(false); socks.push(m); return m; } });
+  const first = link.connect(); first.catch(() => {});
+  await quiet();
+
+  clock.advance(15000);
+
+  await assert.rejects(first, /relay unreachable/);
+  assert.deepEqual(socks.map(m => m.closed), [true]);
+});
+
+test('a request the wallet never answers is given up on after its five minutes, and a late answer is an event', async () => {
+  const clock = createMemoryClock(AT);
+  const { link, w, store } = await settled({}, clock, () => null);
+  const told: number[] = [], results: unknown[] = []; link.on('asking', n => told.push(n)); link.on('result', r => results.push(r));
+  const waiting = link.request({ method: 'eth_sendTransaction', params: [{}] }); waiting.catch(() => {});
+  const id = waiting.id!;
+  await quiet();
+
+  clock.advance(300000);
+
+  await assert.rejects(waiting, /the wallet did not answer/);
+  assert.equal(link.asking(), 0);
+  assert.equal(told.at(-1), 0);
+  w.send({ id, jsonrpc: '2.0', result: '0xhash' }, 1109);
+  await quiet();
+  assert.deepEqual(results, [{ id, method: 'eth_sendTransaction', result: '0xhash', error: null }]);
+  assert.deepEqual(JSON.parse(store.get()!).reqs, {});
+});
+
+test('only the newest fifty requests are kept for a late answer', async () => {
+  const { link, store } = await settled({}, createMemoryClock(AT), () => null);
+  const ids = Array.from({ length: 51 }, () => { const r = link.request({ method: 'personal_sign' }); r.catch(() => {}); return String(r.id); });
+  await quiet();
+
+  const kept = Object.keys(JSON.parse(store.get()!).reqs);
+
+  assert.deepEqual(kept.sort(), ids.slice(1).sort());
+});
+
+test('a pairing nobody takes rejects its approval when it expires', async () => {
+  const clock = createMemoryClock(AT);
+  const { link, store } = setup(clock);
+  const { approval } = await link.connect();
+
+  clock.advance(300000);
+
+  await assert.rejects(approval, /the pairing expired/);
+  assert.equal(link.pairing(), null);
+  assert.equal(JSON.parse(store.get()!).pending, null);
+});
+
+test('a new pairing tells whoever waited on the one it replaces, and on the session it ends', async () => {
+  const { link, relay } = setup();
+  const one = await link.connect();
+  const two = await link.connect();
+  const w = wallet(relay, two.uri, () => null);
+  await two.approval;
+  const waiting = link.request({ method: 'personal_sign' }); waiting.catch(() => {});
+  await until(() => w.seen.length === 1);
+
+  const three = await link.connect();
+
+  await assert.rejects(one.approval, /a new pairing was started/);
+  await assert.rejects(waiting, /the wallet disconnected/);
+  assert.equal(link.pairing(), three.uri);
+});
+
+test('the socket is reopened more slowly each time, and no longer once the pairing has expired', async () => {
+  const clock = createMemoryClock(AT), relay = createMemoryRelay();
+  let dead = false; const tries: number[] = [];
+  const link = composeWalletLink(OPTS, { store: createMemoryStore(), clock, ...CRYPTO, transport: url => {
+    if (!dead) return relay.transport(url);
+    tries.push((clock.now() - AT) / 1000);
+    const m = mute(false); queueMicrotask(() => m.onerror && m.onerror()); return m;
+  } });
+  await link.connect();
+  dead = true; relay.drop();
+  await quiet();
+
+  await stepping(clock, 400);
+
+  assert.deepEqual(tries, [1, 3, 7, 15, 31, 61, 91, 121, 151, 181, 211, 241, 271]);
+});
+
+test('a frame that does not authenticate is not remembered, and one far too long is not read at all', async () => {
+  const { link, relay, w } = await settled();
+  const errors: Error[] = []; link.on('error', e => errors.push(e));
+  const peer = relay.peer(), junk = Buffer.concat([Buffer.from([0]), Buffer.alloc(60, 7)]).toString('base64');
+
+  peer.publish(w.topic(), junk, 1109); peer.publish(w.topic(), junk, 1109);
+  await quiet();
+  const twice = errors.length;
+  peer.publish(w.topic(), 'A'.repeat(262145), 1109);
+  await quiet();
+
+  assert.equal(twice, 2);
+  assert.equal(errors.length, 2);
+  assert.equal(await link.request({ method: 'personal_sign' }), '0xfeed');
+});
+
+test('a message too long for the tag\'s length field is refused before any work', () => {
+  /* A view that claims four gibibytes without them: only its length is read before the refusal. */
+  const huge = Object.defineProperty(new Uint8Array(32), 'length', { value: 0x100000000 + 16 });
+
+  assert.throws(() => open(new Uint8Array(32), new Uint8Array(12), huge), /too long/);
+  assert.throws(() => seal(new Uint8Array(32), new Uint8Array(12), huge), /too long/);
+});
+
+test('a listener that throws stops neither the other listeners nor the emitter', async () => {
+  const { on, emit } = createEmitter<{ ping: number }>(), seen: number[] = [], unhandled: unknown[] = [];
+  /* The error is left unhandled on purpose, which the test runner would count as this test failing. */
+  const catcher = (e: unknown) => unhandled.push(e), theirs = process.listeners('unhandledRejection');
+  process.removeAllListeners('unhandledRejection'); process.on('unhandledRejection', catcher);
+  on('ping', () => { throw new Error('mine'); }); on('ping', n => seen.push(n));
+
+  emit('ping', 1); emit('ping', 2);
+  await quiet();
+  process.off('unhandledRejection', catcher); for (const f of theirs) process.on('unhandledRejection', f);
+
+  assert.deepEqual(seen, [1, 2]);
+  assert.equal(unhandled.length, 2);
 });

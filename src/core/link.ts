@@ -61,6 +61,8 @@ export interface LinkOptions {
   methods?: string[] | undefined;
   ua?: string | undefined;
   retryMs?: number | undefined;
+  /** How long the relay has to open a connection or answer a call, in milliseconds. Default 15000. */
+  relayMs?: number | undefined;
 }
 
 export interface LinkPorts { store: Store; transport: Transport; clock: Clock; crypto: Cryptography; random: Random }
@@ -146,6 +148,7 @@ const stored = (text: string | null): State | null => {
   return v && typeof v == 'object' && v.reqs && typeof v.reqs == 'object' && keyed(v.pending) && keyed(v.session)
     && (!v.pending || (Number.isSafeInteger(v.pending.id) && Number.isSafeInteger(v.pending.expiry) && typeof v.pending.priv == 'string'))
     && (!v.session || !v.session.settled || (Number.isSafeInteger(v.session.chain) && Number.isSafeInteger(v.session.expiry)))
+    && (!v.session || !v.session.done || (Array.isArray(v.session.done) && v.session.done.every(Number.isSafeInteger)))
     && (!v.rk || (typeof v.rk.pub == 'string' && typeof v.rk.priv == 'string')) ? { rk: v.rk || null, pending: v.pending || null, session: v.session || null, reqs: v.reqs } : null;
 };
 
@@ -161,7 +164,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   const st: State = stored(store.get()) || { rk: null, pending: null, session: null, reqs: {} };
   const save = () => store.set(JSON.stringify(st));
 
-  let ws: Socket | null = null, opening: Promise<void> | null = null, rid = 0, seq = 0, closed = false;
+  let ws: Socket | null = null, opening: Promise<void> | null = null, rid = 0, seq = 0, closed = false, retrying = false, delay = 0;
+  const wait = o.relayMs || 15000;
   const calls = new Map<string, Waiter>(), waits = new Map<number, Waiter>(), seen = new Set<string>();
   let approval: { resolve(s: Session): void; reject(e: Error): void } | null = null;
 
@@ -171,13 +175,27 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   const secs = () => Math.floor(clock.now() / 1000);
   const pairing = () => { const p = st.pending; return p && p.sent && p.expiry > secs() ? 'wc:' + p.topic + '@2?expiryTimestamp=' + p.expiry + '&relay-protocol=irn&symKey=' + p.key : null; };
   /* A request's id starts with the time it was made, and the wallet is given 300 s for it. */
-  const asking = () => Object.keys(st.reqs).filter(id => +id / 1e6 > secs() - 300).length, told = () => emit('asking', asking());
+  const fresh = (id: number | string) => Math.floor(+id / 1000) > clock.now() - 300000;
+  const asking = () => Object.keys(st.reqs).filter(fresh).length, told = () => emit('asking', asking());
 
   /* Said once, in plain words, wherever the relay is about to be used: a pairing, a resumed session. */
   const able = async () => { if (!await crypto.available()) throw new Error('this browser cannot reach a wallet by relay'); };
 
   function rpc(method: string, params: unknown): Promise<unknown> {
-    return new Promise((resolve, reject) => { const id = String(clock.now() * 1000000 + (rid++ % 1000000)); calls.set(id, { resolve, reject }); ws!.send(JSON.stringify({ id, jsonrpc: '2.0', method, params })); });
+    return new Promise((resolve, reject) => {
+      const id = String(clock.now() * 1000000 + (rid++ % 1000000)), sock = ws!; calls.set(id, { resolve, reject }); sock.send(JSON.stringify({ id, jsonrpc: '2.0', method, params }));
+      /* A relay that takes a call and never answers it is hung up on, so the next call opens afresh. */
+      clock.after(wait, () => { if (calls.delete(id)) { reject(new Error('the relay did not answer')); sock.close(); } });
+    });
+  }
+  /* One loop reopens the socket while somebody waits on the wallet, slower each time until the
+     wallet is heard from again. A phone drops the socket while the wallet app is in front, and
+     the relay hands over what it held. */
+  const wanted = () => !closed && (waits.size > 0 || !!(st.pending && st.pending.expiry > secs()));
+  function again(): void {
+    if (retrying || !wanted()) return;
+    retrying = true; delay = Math.min(delay * 2 || o.retryMs || 1000, 30000);
+    clock.after(delay, () => { retrying = false; if (wanted()) online().catch(again); });
   }
   /** One open socket, subscribed to every topic there is a key for. Opening again after a drop is
       how a page catches up: the relay holds what was published while nobody was listening. */
@@ -189,16 +207,18 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       if (!st.rk) { st.rk = await crypto.signingKey(); save(); }
       const jwt = await relayJwt(st.rk, relayUrl, clock, crypto, random);
       const sock = transport(relayUrl + '/?auth=' + jwt + '&projectId=' + encodeURIComponent(o.projectId) + '&ua=' + encodeURIComponent(o.ua || 'wc-2/js-2.26.1/browser/walletlink'));
-      await new Promise<void>((resolve, reject) => { sock.onopen = resolve; sock.onerror = () => reject(new Error('relay unreachable')); sock.onclose = e => reject(new Error('relay refused the connection' + (e && e.reason ? ': ' + e.reason : ''))); });
+      await new Promise<void>((resolve, reject) => {
+        sock.onopen = resolve; sock.onerror = () => reject(new Error('relay unreachable')); sock.onclose = e => reject(new Error('relay refused the connection' + (e && e.reason ? ': ' + e.reason : '')));
+        clock.after(wait, () => { if (sock.readyState !== 1) { reject(new Error('relay unreachable')); sock.close(); } });
+      });
       ws = sock;
       /* The relay is not trusted either: a frame that is not what the protocol says is dropped. */
       sock.onmessage = e => { try { inbound(JSON.parse(e.data as string)); } catch (x) { emit('error', x as Error); } };
       sock.onclose = () => {
-        if (ws === sock) ws = null; calls.forEach(c => c.reject(new Error('relay connection lost'))); calls.clear(); emit('status', 'offline');
-        /* A phone drops the socket while the wallet app is in front. Whoever is still waiting on
-           the wallet is not told it failed: the socket is reopened and the relay hands over what
-           it held. */
-        if (!closed && (waits.size || st.pending)) clock.after(o.retryMs || 1000, () => { if (!closed) online().catch(() => {}); });
+        /* A socket already replaced has nothing of the live one's to fail. */
+        if (ws !== sock) return;
+        ws = null; calls.forEach(c => c.reject(new Error('relay connection lost'))); calls.clear(); emit('status', 'offline');
+        again();
       };
       const topics = Object.keys(keys());
       if (topics.length) {
@@ -212,8 +232,10 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     return opening;
   }
   async function publish(topic: string, obj: unknown, tagNo: number, ttl: number, prompt?: boolean): Promise<void> {
+    /* The key is taken first: what is being sent may be the last word on a topic about to be forgotten. */
+    const key = keys()[topic]!;
     await online();
-    await rpc('irn_publish', { topic, message: encode(keys()[topic]!, obj, random(12)), ttl, prompt: !!prompt, tag: tagNo });
+    await rpc('irn_publish', { topic, message: encode(key, obj, random(12)), ttl, prompt: !!prompt, tag: tagNo });
   }
 
   function inbound(p: any): void {
@@ -229,8 +251,13 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   async function message(topic: string, text: string): Promise<void> {
     const key = keys()[topic]; if (!key) return;
     /* A relay may deliver a message twice, once live and once from the fetch after a reconnect. */
-    const mark = topic.slice(0, 8) + text.slice(-24); if (seen.has(mark)) return; seen.add(mark);
+    /* Nothing a wallet sends this client is anywhere near this long. */
+    if (typeof text != 'string' || text.length > 262144) return;
+    const mark = topic.slice(0, 8) + text.slice(-24); if (seen.has(mark)) return;
     let m: Wire; try { m = decode(key, text) as Wire; } catch (e) { emit('error', e as Error); return; }
+    /* Remembered only once it has proved to be the wallet's, and only the newest few hundred. */
+    seen.add(mark); if (seen.size > 500) seen.delete(seen.values().next().value!);
+    delay = 0;
     /* An id is a number, which is also what keeps one from naming something every object has. */
     if (!Number.isSafeInteger(m.id)) return;
     if (m.method) return request(topic, m);
@@ -240,8 +267,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       const w = waits.get(m.id); waits.delete(m.id);
       const err = m.error ? fail(m.error.message, 'the wallet refused', m.error.code) : null;
       if (w) { if (err) w.reject(err); else w.resolve(m.result); }
-      /* With no waiter the page was reloaded while the wallet had the request, so the answer is
-         an event and the page decides what it meant. */
+      /* With no waiter the page was reloaded, or gave up at five minutes, while the wallet had the
+         request: a sent transaction is still sent, so the answer is an event and the page decides. */
       else emit('result', { id: m.id, method, result: m.result, error: err });
     }
   }
@@ -276,9 +303,9 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     if (settling) {
       const e = expiry(q.expiry), n = namespaces(q.namespaces), chain = n.eip155!.accounts!.map(a => caip(a)![0]).find(asked);
       /* A session with nobody in it, on none of the page's chains, or with no end, is refused whole. */
-      if (!chain || !e || e < secs()) { st.session = st.pending = null; save(); return settle(null, new Error('the wallet approved no account on this page\'s chains')); }
+      if (!chain || !e || e < secs()) { bye(s); st.session = st.pending = null; save(); return settle(null, new Error('the wallet approved no account on this page\'s chains')); }
       Object.assign(s, { settled: true, expiry: Math.min(e, secs() + WEEK), namespaces: n, peer: metadata(q.controller && q.controller.metadata), chain });
-      st.pending = null; save(); await reply(); settle(view());
+      st.pending = null; save(); ends(s); await reply(); settle(view());
     } else if (m.method === 'wc_sessionUpdate') {
       /* An update naming no valid account is ignored, unanswered: applying it would leave a session with nobody in it. */
       const n = namespaces(q.namespaces); if (!n.eip155!.accounts!.length) return;
@@ -286,7 +313,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       s.namespaces = n; delete s.accounts; save(); await reply(); emit('accounts', accountsOf(s));
     }
     /* Only later, and never past the protocol's week from now. */
-    else if (m.method === 'wc_sessionExtend') { const e = expiry(q.expiry); if (e && e > s.expiry!) s.expiry = Math.min(e, secs() + WEEK); save(); await reply(); }
+    else if (m.method === 'wc_sessionExtend') { const e = expiry(q.expiry); if (e && e > s.expiry!) { s.expiry = Math.min(e, secs() + WEEK); ends(s); } save(); await reply(); }
     else if (m.method === 'wc_sessionPing') await reply();
     else if (m.method === 'wc_sessionEvent') {
       const ev = q.event || {}, chain = typeof ev.data == 'object' ? 0 : Number(ev.data);
@@ -299,22 +326,28 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     } else if (m.method === 'wc_sessionDelete') { await reply().catch(() => {}); drop(); }
   }
   function settle(session: Session | null, err?: Error): void { const a = approval; approval = null; if (a) { if (err) a.reject(err); else a.resolve(session!); } if (session) emit('session', session); else if (err) emit('error', err); }
+  const bye = (s: Record_) => publish(s.topic, { id: payloadId(), jsonrpc: '2.0', method: 'wc_sessionDelete', params: { code: 6000, message: 'User disconnected.' } }, 1112, 86400).catch(() => {});
+  /* A session ends at its expiry by a timer, so reading it never changes it. A timer left over from before an extension finds the session not yet due. */
+  const over = (s: Record_) => s.expiry! <= secs();
+  const ends = (s: Record_) => clock.after(Math.max(0, s.expiry! - secs()) * 1000 + 1000, () => { if (st.session === s && over(s)) drop(); });
   function drop(): void { st.session = null; st.reqs = {}; save(); waits.forEach(w => w.reject(new Error('the wallet disconnected'))); waits.clear(); emit('disconnect'); }
 
   /* Read through the check again, since a record may have been stored before there was one. */
   const eip = (s: Record_) => ((s.namespaces && s.namespaces.eip155 && s.namespaces.eip155.accounts) || []).map(caip).filter(a => !!a);
   const accountsOf = (s: Record_) => s.accounts || [...new Set(eip(s).map(a => a[1]))];
   const chainsOf = (s: Record_) => [...new Set(eip(s).map(a => a[0]))];
-  /* A session past its end is not one, whenever that is noticed. */
-  const view = (): Session | null => { const s = st.session; if (s && s.settled && s.expiry! < secs()) drop(); return s && s === st.session && s.settled ? { accounts: accountsOf(s), chains: chainsOf(s), chain: s.chain!, wallet: s.peer || {}, expiry: s.expiry } : null; };
+  const live = () => { const s = st.session; return s && s.settled && !over(s) ? s : null; };
+  const view = (): Session | null => { const s = live(); return s ? { accounts: accountsOf(s), chains: chainsOf(s), chain: s.chain!, wallet: s.peer || {}, expiry: s.expiry } : null; };
 
   return {
     on,
     session: view,
     capabilities: async () => ({ relay: await crypto.available() }),
     async resume() {
-      const t = secs();
-      if (st.pending && st.pending.expiry < t) st.pending = null;
+      const s = st.session;
+      if (st.pending && st.pending.expiry < secs()) st.pending = null;
+      if (s && s.settled) { if (over(s)) st.session = null; else ends(s); }
+      if (!st.session) st.reqs = {};
       save();
       if (st.session || st.pending) await online();
       return view();
@@ -323,9 +356,12 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       await able();
       const key = hex(random(32)), topic = hex(await crypto.sha256(unhex(key))), kp = await crypto.agreementKey(), id = payloadId();
       const expiry = secs() + 300;
+      /* Whoever was waiting on the pairing or the session this one replaces is told so. */
+      const was = approval; approval = null; if (was) was.reject(new Error('a new pairing was started')); waits.forEach(w => w.reject(new Error('the wallet disconnected'))); waits.clear();
       st.pending = { id, topic, key, priv: kp.priv, pub: kp.pub, expiry }; st.session = null; st.reqs = {}; save();
       const done = new Promise<Session>((resolve, reject) => { approval = { resolve, reject }; });
       done.catch(() => {});
+      clock.after(300000, () => { if (st.pending && st.pending.id === id) { st.pending = null; if (st.session && !st.session.settled) st.session = null; save(); settle(null, new Error('the pairing expired')); } });
       await online(); await rpc('irn_subscribe', { topic });
       const chains = o.chains.map(c => 'eip155:' + c);
       await publish(topic, { id, jsonrpc: '2.0', method: 'wc_sessionPropose', params: {
@@ -341,16 +377,23 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     wake() { const r = (st.session && st.session.peer && st.session.peer.redirect) || {}; return safeUrl(r.native) || safeUrl(r.universal) || null; },
     asking,
     request({ method, params, chain }) {
-      const s = view() && st.session; if (!s) return Promise.reject(new Error('no wallet connected'));
+      const s = live(); if (!s) return Promise.reject(new Error('no wallet connected'));
       if (chain && !(asked(chain) && chainsOf(s).includes(chain))) return Promise.reject(new Error('the wallet has not approved chain ' + chain));
-      const id = payloadId(); st.reqs[id] = method; save(); told();
+      /* Kept past its five minutes, so a late answer still arrives as `result`; only the newest fifty. */
+      const id = payloadId(), ids = Object.keys(st.reqs); st.reqs[id] = method;
+      if (ids.length > 49) delete st.reqs[ids.sort((a, b) => +a - +b)[0]!];
+      save(); told();
       const p = new Promise((resolve, reject) => waits.set(id, { resolve, reject }));
       publish(s.topic, { id, jsonrpc: '2.0', method: 'wc_sessionRequest', params: { request: { method, params, expiryTimestamp: secs() + 300 }, chainId: 'eip155:' + (chain || s.chain) } }, 1108, 300, true)
-        .catch(e => { delete st.reqs[id]; save(); told(); const w = waits.get(id); waits.delete(id); if (w) w.reject(e); });
+        .catch(e => gone(e));
+      /* The wallet was given five minutes; so is whoever waits on it. */
+      const gone = (e: Error, keep?: boolean) => { const w = waits.get(id); waits.delete(id); if (!keep) delete st.reqs[id]; save(); told(); if (w) w.reject(e); };
+      /* The waiter is told at five minutes; the id stays, and `asking()` stops counting it. */
+      clock.after(300000, () => gone(new Error('the wallet did not answer'), true));
       return Object.assign(p, { id });
     },
     async switch(chain) {
-      const s = view() && st.session; if (!s) throw new Error('no wallet connected');
+      const s = live(); if (!s) throw new Error('no wallet connected');
       if (!asked(chain) || !chainsOf(s).includes(chain)) throw new Error('the wallet has not approved chain ' + chain);
       if (s.chain !== chain) { s.chain = chain; save(); emit('chain', chain); }
     },
@@ -359,7 +402,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       /* A pairing still on offer goes too: its link stops being worth anything to whoever holds it. */
       if (st.pending) { st.pending = null; save(); const a = approval; approval = null; if (a) a.reject(new Error('the pairing was withdrawn')); }
       const s = st.session; if (!s) return;
-      await publish(s.topic, { id: payloadId(), jsonrpc: '2.0', method: 'wc_sessionDelete', params: { code: 6000, message: 'User disconnected.' } }, 1112, 86400).catch(() => {});
+      await bye(s);
       drop();
     },
   };

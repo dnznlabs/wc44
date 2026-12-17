@@ -37,11 +37,15 @@ function tag(key: Bytes, nonce: Bytes, ct: Bytes): Bytes {
   return poly1305(block(key, nonce, 0).subarray(0, 32), cat(ct, new Uint8Array((16 - ct.length % 16) % 16), lens));
 }
 
-export function seal(key: Bytes, nonce: Bytes, plain: Bytes): Bytes { const ct = xor(key, nonce, plain); return cat(ct, tag(key, nonce, ct)); }
+/* Past this the length no longer fits the 32 bits the tag is given below, long before the block counter would wrap. */
+const MAX = 0xffffffff;
+
+export function seal(key: Bytes, nonce: Bytes, plain: Bytes): Bytes { if (plain.length > MAX) throw new Error('too long'); const ct = xor(key, nonce, plain); return cat(ct, tag(key, nonce, ct)); }
 
 /** Throws on a message too short to carry a tag, and on a tag that does not match. */
 export function open(key: Bytes, nonce: Bytes, sealed: Bytes): Bytes {
   if (sealed.length < 16) throw new Error('short message');
+  if (sealed.length > MAX + 16) throw new Error('too long');
   const ct = sealed.subarray(0, sealed.length - 16), want = sealed.subarray(sealed.length - 16), got = tag(key, nonce, ct);
   let d = 0; for (let i = 0; i < 16; i++) d |= want[i]! ^ got[i]!;
   if (d) throw new Error('bad tag');
