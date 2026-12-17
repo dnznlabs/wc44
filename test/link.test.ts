@@ -181,6 +181,38 @@ test('a waiting request survives a dropped socket and resolves once the client i
   assert.equal(before, 1); assert.equal(relay.urls.length, 2);
 });
 
+test('wake leads only to a wallet app by its bare scheme, or to an https link', async () => {
+  const cases: [redirect: { native?: string; universal?: string }, wake: string | null][] = [
+    [{ native: 'hand://' }, 'hand://'], [{ native: 'hand://wc?uri=x' }, null], [{ native: 'hand:' }, null], [{ native: 'https://' }, null], [{ native: 'javascript://' }, null], [{ native: 'intent://' }, 'intent://'],
+    [{ universal: 'https://wallet.example/wc' }, 'https://wallet.example/wc'], [{ universal: 'http://wallet.example/wc' }, null], [{ universal: 'tg://resolve' }, null], [{ universal: 'https://wallet.example/a b' }, null],
+    [{ native: 'hand://x', universal: 'https://wallet.example/wc' }, 'https://wallet.example/wc'],
+  ];
+  const got: unknown[] = [];
+
+  for (const [redirect] of cases) {
+    const { link, relay } = setup();
+    const { uri, approval } = await link.connect();
+    wallet(relay, uri, () => null, { metadata: { name: 'W', redirect } });
+    await approval;
+    got.push(link.wake());
+  }
+
+  assert.deepEqual(got, cases.map(c => c[1]));
+});
+
+test('a garbled first answer to a proposal does not keep a good one out', async () => {
+  const { link, relay } = setup();
+  const { uri, approval } = await link.connect();
+  const symKey = uri.split('symKey=')[1]!, pairing = uri.slice(3, 67), sent = JSON.parse(decrypt({ symKey, encoded: relay.published[0]!.message }));
+  const peer = relay.peer();
+  peer.publish(pairing, encrypt({ symKey, message: JSON.stringify({ id: sent.id, jsonrpc: '2.0', result: { responderPublicKey: 'zz' } }) }), 1101);
+  await quiet();
+
+  wallet(relay, uri, () => null);
+
+  assert.deepEqual((await approval).accounts, [ADDR]);
+});
+
 for (const scheme of ['javascript:', 'JavaScript:', '  javascript:', 'java\tscript:', 'data:', 'vbscript:', 'blob:', 'file:', '/relative', '']) {
   test('wake gives nothing for a redirect of ' + JSON.stringify(scheme), async () => {
     const { link, relay } = setup();

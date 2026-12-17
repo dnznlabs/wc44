@@ -1,10 +1,13 @@
 // One wallet, however it is reached: a wallet in the browser is used directly, any other through
 // the relay, by a link on a phone or a code to scan on a desktop.
 import { createEmitter, type Emitter } from './emitter.ts';
-import { type Ask, type Asked, type Capabilities, ACCOUNT, composeWalletLink, type LinkEvents, type LinkOptions, type LinkPorts, safeIcon, type Session, type WalletLink } from './link.ts';
+import { type Ask, type Asked, type Capabilities, ACCOUNT, composeWalletLink, type LinkEvents, type LinkOptions, type LinkPorts, type Session, type WalletLink } from './link.ts';
 import type { BrowserWallet, Clock, WalletSource } from './ports.ts';
 
 export interface WalletInfo { id: string; name: string; icon: string | null }
+
+/* EIP-6963 gives a browser wallet's icon as a data URI, so one that would be fetched is not shown (#59 F20). */
+const inline = (v: unknown): v is string => typeof v === 'string' && /^data:image\//i.test(v);
 
 export interface WalletEvents extends LinkEvents { wallets: WalletInfo[] }
 
@@ -65,7 +68,7 @@ function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[],
     if (!accounts.length) { s = null; return null; }
     const chain = Number(await ask('eth_chainId'));
     if (!Number.isSafeInteger(chain) || chain < 1) throw new Error('the wallet gave no chain');
-    s = { accounts, chains: [chain], chain, wallet: { name, icons: safeIcon(icon) ? [icon] : [] } };
+    s = { accounts, chains: [chain], chain, wallet: { name, icons: inline(icon) ? [icon] : [] } };
     /* Only when the user asked to connect: a page that is merely loading raises no prompt. */
     if (!silent) { away.clear(); back(chain); }
     if (!wired && provider.on) {
@@ -123,7 +126,7 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
   const made = new Map<string, ReturnType<typeof injectedLink>>();
   const link = (d: BrowserWallet) => made.get(d.id) || (made.set(d.id, injectedLink(d, o.chains, emit, () => rec.via === d.id, rest.clock)), made.get(d.id)!);
   let inj: ReturnType<typeof injectedLink> | null = null, resuming: Promise<Session | null> | null = null, attempt = 0;
-  const list = (): WalletInfo[] => wallets.list().map(({ id, name, icon }) => ({ id, name, icon: safeIcon(icon) ? icon : null }));
+  const list = (): WalletInfo[] => wallets.list().map(({ id, name, icon }) => ({ id, name, icon: inline(icon) ? icon : null }));
   const find = (id: string | null) => wallets.list().find(x => x.id === id);
   const active = (): Via | null => (rec.via === 'relay' ? relay : rec.via ? inj : null);
   wallets.watch(() => emit('wallets', list()));

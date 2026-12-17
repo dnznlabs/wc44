@@ -10,7 +10,8 @@ import type { Clock, Cryptography, Keypair, Random, Socket, Store, Transport } f
 /** What a wallet says about itself, or a dapp about itself to the wallet. A wallet's is untrusted:
     every string is whatever the peer sent, so a page shows it as text or sets it as an attribute,
     and never as markup. `url` is kept only as `safeUrl` passes it and `icons` only as `safeIcon`
-    does, so each may go in an `href` or a `src`. `wake()` is the only checked way to its `redirect`. */
+    does, so each may go in an `href` or a `src`. `redirect` keeps `native` only as a bare app
+    scheme and `universal` only as https, and `wake()` is the only way to it. */
 export interface Metadata {
   name?: string;
   description?: string;
@@ -130,8 +131,12 @@ export const safeUrl = (v: unknown): string | undefined => { const u = (str(v) |
 /* An icon the page may put in an `img`: fetched over https, or an image carried in the link itself,
    which is the only form EIP-6963 allows a browser wallet. */
 export const safeIcon = (v: unknown): v is string => /^(https:|data:image\/)/i.test(str(v) || '');
+/* Where `wake()` may send the visitor, at the moment they expect an approval: a wallet app by its
+   bare scheme, `name://` and nothing the app would act on after it, or an https link (#59 F5). */
+const appLink = (v: unknown) => { const u = str(v) || '', m = /^([a-z][a-z0-9+.-]*):\/\/$/i.exec(u); return m && !UNSAFE.test(m[1]!) && !/^(https?|wss?|ftp)$/i.test(m[1]!) ? u : undefined; };
+const webLink = (v: unknown) => { const u = str(v) || ''; return /^https:\/\/[^\s"'<>\\]+$/i.test(u) ? u : undefined; };
 const metadata = (v: any): Metadata => {
-  const m: Metadata = {}, r = (v && v.redirect) || {}, name = str(v && v.name), description = str(v && v.description), url = safeUrl(v && v.url), native = safeUrl(r.native), universal = safeUrl(r.universal);
+  const m: Metadata = {}, r = (v && v.redirect) || {}, name = str(v && v.name), description = str(v && v.description), url = safeUrl(v && v.url), native = appLink(r.native), universal = webLink(r.universal);
   if (name) m.name = name; if (description) m.description = description; if (url) m.url = url;
   if (v && Array.isArray(v.icons)) m.icons = v.icons.filter(safeIcon);
   if (native || universal) m.redirect = { ...(native && { native }), ...(universal && { universal }) };
@@ -284,13 +289,13 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   async function proposed(m: Wire): Promise<void> {
     const p = st.pending!;
     /* The wallet's first answer stands, marked before anything is awaited: a refusal after its key
-       was taken, or a second answer arriving with the first, is not one. */
+       was taken, or a second answer arriving with the first, is not one. A garbled answer is none. */
     if (p.session || taking === p.id) return;
+    const theirs = str(m.result && m.result.responderPublicKey);
+    if (!m.error && (!theirs || !/^[0-9a-f]{64}$/.test(theirs))) return;
     taking = p.id;
     if (m.error) { st.pending = null; save(); return settle(null, fail(m.error.message, 'the wallet declined', m.error.code)); }
-    const theirs = str(m.result && m.result.responderPublicKey);
-    if (!theirs || !/^[0-9a-f]{64}$/.test(theirs)) return;
-    const key = await crypto.sessionKey(p.priv, theirs), topic = hex(await crypto.sha256(unhex(key)));
+    const key = await crypto.sessionKey(p.priv, theirs!), topic = hex(await crypto.sha256(unhex(key)));
     p.session = { topic, key }; save();
     /* The settle request arrives on the session's topic, which only now has a name. */
     st.session = { topic, key, settled: false }; save();
@@ -397,7 +402,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     },
     pairing,
     links: uri => WALLETS.map(([name, base]) => ({ name, href: base ? base + encodeURIComponent(uri) : uri })),
-    wake() { const r = (st.session && st.session.peer && st.session.peer.redirect) || {}; return safeUrl(r.native) || safeUrl(r.universal) || null; },
+    wake() { const r = (st.session && st.session.peer && st.session.peer.redirect) || {}; return appLink(r.native) || webLink(r.universal) || null; },
     asking,
     request({ method, params, chain }) {
       const s = live(); if (!s) return Promise.reject(new Error('no wallet connected'));
