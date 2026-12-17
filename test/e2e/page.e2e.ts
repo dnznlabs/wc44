@@ -78,15 +78,18 @@ console.log('ok  a wallet in the browser connects, signs, and is resumed after a
 
 { /* The dev site: every page answers and runs clean, and nothing else is served. */
   const site = await ctx.newPage(); site.on('pageerror', e => errors.push(e.message));
-  for (const path of ['', 'widgets/connect', 'widgets/account', 'widgets/log', 'docs']) {
+  for (const path of ['', 'widget', 'style', 'docs']) {
     const res = await site.goto(PAGE + path);
     assert.equal(res!.status(), 200, path);
     await site.waitForFunction(() => !!customElements.get('wc44-connect'));
   }
-  assert.equal((await site.goto(PAGE + 'widgets/connect'))!.status(), 200); await site.waitForSelector('wc44-connect [part=pair]');
-  assert.equal((await site.goto(PAGE + 'widgets/log'))!.status(), 200); await site.waitForSelector('wc44-log [part=log]');
-  for (const path of ['widgets', 'widgets/sign', 'docs/', 'demo/index.html', '../package.json']) assert.equal((await site.goto(PAGE + path))!.status(), 404, path);
-  console.log('ok  the dev dapp, a page for each element and the documentation load clean, and any other path is a 404');
+  await site.goto(PAGE + 'widget'); await site.waitForSelector('wc44-connect [part=pair]'); await site.waitForSelector('wc44-log [part=log]');
+  /* The styled example is a working wallet: the chip opens the panel, and the page prints its own source. */
+  await site.goto(PAGE + 'style'); assert.equal(await site.textContent('.wallet summary'), 'Connect wallet');
+  assert.equal(await site.isVisible('wc44-connect [part=pair]'), false); await site.click('.wallet summary'); await site.waitForSelector('wc44-connect [part=pair]', { state: 'visible' });
+  for (const [show, text] of [['.wallet', '<wc44-account>'], ['#look', '::part(disconnect)'], ['#chip', '.wallet summary'], ['#script', 'wallet.session()']]) assert.ok((await site.textContent(`pre[data-show="${show}"]`))!.includes(text!), show);
+  for (const path of ['widgets', 'widgets/connect', 'widget/', 'docs/', 'demo/index.html', '../package.json']) assert.equal((await site.goto(PAGE + path))!.status(), 404, path);
+  console.log('ok  the dev dapp, the widget page, the styled example and the documentation load clean, and any other path is a 404');
   await site.close();
 }
 

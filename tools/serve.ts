@@ -1,4 +1,4 @@
-// The dev host: the dev dapp, a page for each widget, the documentation, and the packed library.
+// The dev host: the dev dapp, the widget page, the styled example, the documentation, and the packed library.
 // WC44_PORT (4400), WC44_HOST (127.0.0.1). With --watch, a change under src/ rebuilds the package,
 // and the next request reads the new files: nothing is restarted.
 // WC44_REOWN_PROJECT_ID, if set, is the dev wallet's default project ID, so it lives in no tracked file.
@@ -18,9 +18,8 @@ const HTML = 'text/html; charset=utf-8', JS = 'text/javascript; charset=utf-8', 
 const projectId = /^[0-9a-f]{32}$/.test(process.env['WC44_REOWN_PROJECT_ID'] ?? '') ? process.env['WC44_REOWN_PROJECT_ID']! : '';
 const FILES: Record<string, [file: string, type: string]> = {
   '/': ['demo/index.html', HTML],
-  '/widgets/connect': ['demo/widgets/connect.html', HTML],
-  '/widgets/account': ['demo/widgets/account.html', HTML],
-  '/widgets/log': ['demo/widgets/log.html', HTML],
+  '/widget': ['demo/widget.html', HTML],
+  '/style': ['demo/style.html', HTML],
   '/docs': ['demo/docs.html', HTML],
   '/site.js': ['demo/site.js', JS],
   '/site.css': ['demo/site.css', CSS],
