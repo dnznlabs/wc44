@@ -35,7 +35,9 @@ function memory() {
   return { getKeys: async () => [...m.keys()], getEntries: async <T>() => [...m.entries()].map(([k, v]) => [k, c(v)] as [string, T]), getItem: async (k: string) => c(m.get(k)), setItem: async (k: string, v: unknown) => { m.set(k, c(v)); }, removeItem: async (k: string) => { m.delete(k); } };
 }
 async function official(metadata: { name: string; description: string; url: string; icons: string[]; redirect: { native: string } }) {
-  const w = await SignClient.init({ projectId: 'test', relayUrl: 'ws://127.0.0.1:' + PORT, logger: 'silent', storage: memory(), telemetryEnabled: false, signConfig: { disableRequestQueue: true }, metadata });
+  const w = await SignClient.init({ projectId: 'test', relayUrl: 'ws://127.0.0.1:' + PORT, logger: 'silent', storage: memory(), telemetryEnabled: false, signConfig: { disableRequestQueue: true }, metadata,
+    /* A Core of its own: two clients on one both answer every proposal, and whichever is first wins. */
+    customStoragePrefix: metadata.name === HOSTILE ? 'hostile' : 'plain' });
   w.on('session_proposal', async ev => { await w.approve({ id: ev.id, namespaces: { eip155: { accounts: ['eip155:11155111:' + ADDR], methods: ['personal_sign'], events: ['chainChanged', 'accountsChanged'] } } }); });
   return w;
 }
@@ -93,15 +95,19 @@ assert.equal(await text(page, 'wc44-account [part=account]'), ADDR); assert.equa
 assert.equal(await shown(page, 'wc44-connect'), 0);
 await usable(page, 1);
 console.log('ok  a wallet in the browser is connected through <wc44-connect> with Tab and Enter alone');
+/* The same wallet set again, as a framework does on each render, adds no second listener. */
+await page.evaluate(() => { for (const e of document.querySelectorAll<Host>('wc44-connect,wc44-account,wc44-log')) { const w = e.wallet; e.wallet = w; e.wallet = w; } });
 await page.click('wc44-account [part=disconnect]');
 await page.waitForSelector('wc44-connect [part=wallet]');
 assert.equal(await shown(page, 'wc44-account'), 0);
 await page.waitForFunction(() => document.querySelector('wc44-log')!.shadowRoot!.textContent!.includes('disconnected'));
+assert.equal(await page.evaluate(() => document.querySelector('wc44-log')!.shadowRoot!.textContent!.split('disconnected').length - 1), 1);
 console.log('ok  Disconnect on the page ends it, and all three elements notice');
 
 async function pair(): Promise<string> {
   await page.click('wc44-connect [part=pair]');
   await page.waitForSelector('wc44-connect [part=link]');
+  assert.equal(await page.evaluate(() => document.activeElement!.shadowRoot!.activeElement!.getAttribute('part')), 'copy');
   return (await page.$$eval('wc44-connect [part=link]', a => a.map(x => x.getAttribute('href')!))).at(-1)!;
 }
 /* What <wc44-account> puts where a browser would follow or load it, against what the library kept. */

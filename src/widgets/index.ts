@@ -28,7 +28,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, part: string, text?: 
   return Object.assign(e, props);
 }
 
-interface Hub { status: string; relay: boolean | null; subs: Set<() => void> }
+interface Hub { status: string; relay: boolean | null; subs: Set<() => void>; fails: Set<(e: unknown) => void> }
 /* One set of listeners for each wallet, however many elements show it, because `Wallet.on` cannot
    stop listening. The hub also resumes the wallet's session, when the first element is given it and
    each time the page comes back to the front, which on a phone is the way back from the wallet. */
@@ -36,7 +36,7 @@ const hubs = new WeakMap<Wallet, Hub>();
 function hub(w: Wallet): Hub {
   let h = hubs.get(w);
   if (!h) {
-    const made: Hub = h = { status: 'offline', relay: null, subs: new Set() }, all = () => made.subs.forEach(f => f());
+    const made: Hub = h = { status: 'offline', relay: null, subs: new Set(), fails: new Set() }, all = () => made.subs.forEach(f => f());
     const resume = () => { w.resume().then(all, all); };
     hubs.set(w, made);
     w.on('status', s => { made.status = s; all(); });
@@ -59,6 +59,8 @@ abstract class Base extends HTMLElement {
   /** The object from `createWallet()`. Nothing is shown until it is set. */
   get wallet(): Wallet | null { return this.#wallet; }
   set wallet(w: Wallet | null) {
+    /* A framework may set the same object on every render, and a listener once added stays. */
+    if (w === this.#wallet) return;
     this.#wallet = w;
     if (w) { hub(w).subs.add(this.paint); this.attach(w); }
     this.paint();
@@ -77,7 +79,11 @@ abstract class Base extends HTMLElement {
     const kids = w && h ? this.draw(w, h) : [];
     this.root.replaceChildren(...(kids.length ? [el('div', 'box', null, {}, kids)] : []));
   };
-  protected fail = (e: unknown): void => { this.dispatchEvent(new CustomEvent('wc44-error', { detail: e, bubbles: true, composed: true })); };
+  /* Told to the page as an event, and to this wallet's logs and no other wallet's. */
+  protected fail = (e: unknown): void => {
+    if (this.#wallet) hub(this.#wallet).fails.forEach(f => f(e));
+    this.dispatchEvent(new CustomEvent('wc44-error', { detail: e, bubbles: true, composed: true }));
+  };
   protected attach(_w: Wallet): void {}
   protected abstract state(w: Wallet, h: Hub): unknown;
   protected abstract draw(w: Wallet, h: Hub): Node[];
@@ -109,6 +115,8 @@ class Wc44Connect extends Base {
   #pair(w: Wallet): void {
     w.connect().then(({ uri, approval }) => {
       this.#uri = uri || null; this.paint();
+      /* The button that had the focus is gone; the next control that helps takes it. */
+      const copy = this.root.querySelector<HTMLElement>('[part=copy]'); if (copy) copy.focus({ preventScroll: true });
       approval.then(this.paint, e => { this.#uri = null; this.paint(); this.fail(e); });
     }, this.fail);
   }
@@ -140,10 +148,11 @@ class Wc44Account extends Base {
     of its own with `write()`. */
 class Wc44Log extends Base {
   #lines: string[] = [];
+  #written = 0;
   /** Adds a line, stamped with the time. */
   write(...parts: unknown[]): void {
     this.#lines.unshift(new Date().toISOString().slice(11, 23) + '  ' + parts.join(' '));
-    this.#lines.length = Math.min(this.#lines.length, 200);
+    this.#lines.length = Math.min(this.#lines.length, 200); this.#written++;
     this.paint();
   }
   protected override attach(w: Wallet): void {
@@ -156,14 +165,9 @@ class Wc44Log extends Base {
     on('disconnect', () => this.write('disconnected'));
     on('error', e => this.write('error', e.message));
     on('result', r => this.write('late answer', r.method, r.error ? 'refused: ' + r.error.message : JSON.stringify(r.result)));
+    hub(w).fails.add(e => { if (this.wallet === w) this.write('failed', e instanceof Error ? e.message : e); });
   }
-  override connectedCallback(): void {
-    super.connectedCallback();
-    document.addEventListener('wc44-error', this.#heard);
-  }
-  disconnectedCallback(): void { document.removeEventListener('wc44-error', this.#heard); }
-  #heard = (e: Event): void => { const d = (e as CustomEvent).detail; this.write('failed', d && d.message ? d.message : d); };
-  protected state(): unknown { return this.#lines[0]; }
+  protected state(): unknown { return this.#written; }
   protected draw(): Node[] { return this.#lines.length ? [el('pre', 'log', this.#lines.join('\n'))] : []; }
 }
 
