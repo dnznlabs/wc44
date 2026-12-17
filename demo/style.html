@@ -104,7 +104,7 @@ h2 { font-size: 1.15em; margin-top: 28px; padding-top: 16px; border-top: 1px sol
 <div class="corner">
 <select class="net" aria-label="Network"><option value="11155111">Sepolia</option><option value="1">Ethereum</option><option value="8453">Base</option></select>
 <details class="wallet">
-<summary>Connect wallet</summary>
+<summary>connect</summary>
 <div class="panel">
 <wc44-connect></wc44-connect>
 <wc44-account></wc44-account>
@@ -180,7 +180,7 @@ import { wallet } from '/site.js';   // createWallet(...), handed to each elemen
 const menu = document.querySelector('.wallet'), chip = menu.querySelector('summary');
 const show = () => {
   const session = wallet.session(), account = session && session.accounts[0];
-  chip.textContent = account ? account.slice(0, 6) + '…' + account.slice(-4) : 'Connect wallet';
+  chip.textContent = account ? account.slice(0, 6) + '…' + account.slice(-4) : 'connect';
   menu.classList.toggle('on', !!account);
   if (account) menu.style.setProperty('--hue', parseInt(account.slice(2, 5), 16) % 360);
 };
