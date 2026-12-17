@@ -8,6 +8,7 @@ export function createEmitter<E>(): Emitter<E> {
   const listeners: { [K in keyof E]?: ((v: never) => void)[] } = {};
   return {
     on(name, f) { (listeners[name] ??= []).push(f); },
-    emit(name: keyof E, v?: unknown) { (listeners[name] || []).forEach(f => f(v as never)); },
+    /* A listener that throws stops neither the others nor the caller; its error is left for the page to see, unhandled. */
+    emit(name: keyof E, v?: unknown) { (listeners[name] || []).forEach(f => { try { f(v as never); } catch (e) { Promise.reject(e); } }); },
   };
 }

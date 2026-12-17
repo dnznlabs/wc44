@@ -22,7 +22,8 @@ export function handWallet(relay: MemoryRelay, uri: string, answer: (method: str
     const p = JSON.parse(decrypt({ symKey, encoded: message }));
     key = deriveSymKey(kp.privateKey, p.params.proposer.publicKey); topic = sha(key); proposal = p.id;
     peer.subscribe(topic, m => {
-      const q = JSON.parse(decrypt({ symKey: key, encoded: m }));
+      /* Another peer may publish what is not a message at all; this wallet lets it pass. */
+      let q; try { q = JSON.parse(decrypt({ symKey: key, encoded: m })); } catch { return; }
       if (q.method !== 'wc_sessionRequest') return;
       seen.push({ method: q.params.request.method, chainId: q.params.chainId });
       const a = answer(q.params.request.method); if (a) send(topic, key, { id: q.id, jsonrpc: '2.0', ...a }, 1109);
