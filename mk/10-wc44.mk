@@ -23,7 +23,7 @@ serve: build ## Serve the dev wallet on localhost:$(WC44_PORT) under process-com
 
 # After the build: the interop test and the consumer fixture import the installed tarball.
 typecheck: build ## Strict typecheck of every program
-	@for c in $(TSCONFIGS); do npx tsc -p $$c || exit 1; done
+	@for c in $(TSCONFIGS); do node node_modules/typescript/bin/tsc -p $$c || exit 1; done
 
 test: typecheck ## Typecheck, unit tests, and interop with the official client over a stand-in relay
 	node --test test/*.test.ts

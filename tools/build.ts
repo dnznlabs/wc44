@@ -12,6 +12,12 @@ import { build } from 'esbuild';
 process.chdir(`${import.meta.dirname}/..`);
 const out = 'npm/lib', tmp = '.tmp/pack', installed = 'node_modules/@dnzn/wc44';
 
+/* What is packed is whatever `npm/` holds that the manifest lets through, and an `.npmrc` there
+   would configure the pack. So it holds these four and nothing else, checked before anything is
+   written. */
+const stray = (await readdir('npm')).filter(f => !['lib', 'LICENSE', 'package.json', 'README.md'].includes(f));
+if (stray.length) { console.error(`npm/ holds what the package must not: ${stray.join(', ')}`); process.exit(1); }
+
 await rm(out, { recursive: true, force: true });
 await build({
   absWorkingDir: process.cwd(),
@@ -40,7 +46,8 @@ await copyFile('LICENSE', 'npm/LICENSE');
 
 /* The sources import with `.ts`, which Node runs directly, and the compiler copies that specifier
    into a declaration file unchanged, where a consumer's compiler finds no such file. */
-execFileSync('npx', ['tsc', '-p', 'tsconfig.lib.json'], { stdio: 'inherit' });
+/* The installed compiler by its path: `npx tsc` with none installed fetches a registry package named `tsc`, which is not TypeScript. */
+execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '-p', 'tsconfig.lib.json'], { stdio: 'inherit' });
 const types = `${out}/types`;
 for (const name of await readdir(types, { recursive: true })) {
   if (!name.endsWith('.d.ts')) continue;
@@ -53,7 +60,7 @@ await writeFile(`${out}/qr.d.ts`, "export * from './types/core/qr.js';\n");
 await writeFile(`${out}/widgets.d.ts`, "export * from './types/widgets/index.js';\n");
 
 await rm(tmp, { recursive: true, force: true }); await mkdir(tmp, { recursive: true });
-const [packed] = JSON.parse(execFileSync('npm', ['pack', './npm', '--json', '--pack-destination', tmp], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })) as [{ filename: string }];
+const [packed] = JSON.parse(execFileSync('npm', ['pack', './npm', '--json', '--ignore-scripts', '--pack-destination', tmp], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })) as [{ filename: string }];
 await rm(installed, { recursive: true, force: true }); await mkdir(installed, { recursive: true });
 execFileSync('tar', ['-xzf', `${tmp}/${packed.filename}`, '-C', installed, '--strip-components=1']);
 console.log(`built ${out}/, packed ${tmp}/${packed.filename}, installed ${installed}/`);
