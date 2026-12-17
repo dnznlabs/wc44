@@ -55,7 +55,7 @@ $('chain').value = localStorage.getItem(CHAIN) || '11155111';
 let wallet = null, made = 0;
 const paint = () => { const s = wallet && wallet.session(); $('setup').hidden = !!s; $('act').hidden = !s; };
 /* A wallet is made for one project ID and chain, so a change to either makes another and hands it
-   to the elements. It is resumed before they get it: a wallet in the browser is then asked once. */
+   to the elements. The page resumes it as well as they do, to know when to show its own buttons. */
 async function make() {
   const mine = ++made, projectId = $('pid').value.trim();
   localStorage.setItem(PID, projectId); localStorage.setItem(CHAIN, $('chain').value);

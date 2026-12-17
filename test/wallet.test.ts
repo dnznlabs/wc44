@@ -114,6 +114,19 @@ test('after a reload the remembered browser wallet is resumed without a prompt',
   assert.equal(again.via(), 'example.fake');
 });
 
+test('two resumes at once ask the remembered browser wallet once, and both get the session', async () => {
+  const { p, calls } = provider();
+  const first = setup([ext(p)]);
+  await (await first.wallet.connect('example.fake')).approval;
+  calls.length = 0;
+  const again = composeWallet(OPTS, first.ports);
+
+  const [one, two] = await Promise.all([again.resume(), again.resume()]);
+
+  assert.deepEqual(calls, ['eth_accounts', 'eth_chainId']);
+  assert.deepEqual(one!.accounts, [ADDR]); assert.deepEqual(two!.accounts, [ADDR]);
+});
+
 test('resume waits for a remembered wallet that announces itself a moment late', async () => {
   const { p } = provider();
   const store = createMemoryStore(JSON.stringify({ via: 'example.fake', wc: null })), wallets = createMemoryWallets();
