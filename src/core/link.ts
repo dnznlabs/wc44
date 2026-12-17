@@ -122,7 +122,7 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : und
 export const ACCOUNT = /^0x[0-9a-f]{40}$/i;
 const UNSAFE = /^(javascript|data|vbscript|blob|file)$/i;
 /* An account as CAIP-10 on an EVM chain, or null. */
-const caip = (v: unknown): [chain: number, account: string] | null => { const m = /^eip155:([1-9]\d{0,15}):(0x[0-9a-f]{40})$/i.exec(String(v)); return m ? [Number(m[1]), m[2]!] : null; };
+const caip = (v: unknown): [chain: number, account: string] | null => { const m = /^eip155:([1-9]\d{0,14}):(0x[0-9a-f]{40})$/i.exec(String(v)); return m ? [Number(m[1]), m[2]!] : null; };
 /* A link the page may put in an anchor: absolute, and with a scheme that cannot run script in the
    page or read from it. A browser drops tabs and newlines inside a scheme, so one that is not
    plain is refused rather than read. */
@@ -149,10 +149,13 @@ const stored = (text: string | null): State | null => {
     && (!v.pending || (Number.isSafeInteger(v.pending.id) && Number.isSafeInteger(v.pending.expiry) && typeof v.pending.priv == 'string'))
     && (!v.session || !v.session.settled || (Number.isSafeInteger(v.session.chain) && Number.isSafeInteger(v.session.expiry)))
     && (!v.session || !v.session.done || (Array.isArray(v.session.done) && v.session.done.every(Number.isSafeInteger)))
-    && (!v.rk || (typeof v.rk.pub == 'string' && typeof v.rk.priv == 'string')) ? { rk: v.rk || null, pending: v.pending || null, session: v.session || null, reqs: v.reqs } : null;
+    && (!v.rk || (typeof v.rk.pub == 'string' && typeof v.rk.priv == 'string')) ? { rk: v.rk || null, pending: v.pending || null, session: v.session && kept(v.session), reqs: v.reqs } : null;
 };
+/* What a session shows goes through the checks it passed on the wire again, since the record may
+   have been written by something else; the page's chains are checked where they are known. */
+const kept = (s: any): Record_ => ({ ...s, namespaces: namespaces(s.namespaces), peer: metadata(s.peer), ...(s.accounts && { accounts: (Array.isArray(s.accounts) ? s.accounts : []).filter((a: unknown) => typeof a == 'string' && ACCOUNT.test(a)) }) });
 
-const fail = (message: string | undefined, fallback: string, code?: number): WalletError => Object.assign(new Error(message || fallback), { code });
+const fail = (message: unknown, fallback: string, code?: unknown): WalletError => Object.assign(new Error(str(message) || fallback), { code: Number.isSafeInteger(code) ? code as number : undefined });
 
 /** A dapp's connection to one wallet over the relay. `createWalletLink` in `src/index.ts` is this
     with a browser's adapters filled in. */
@@ -162,9 +165,11 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   /* Everything that has to outlive a reload, because a phone may reload the page while the wallet
      app is in front: the proposal in flight, the session, and the ids of requests still open. */
   const st: State = stored(store.get()) || { rk: null, pending: null, session: null, reqs: {} };
+  { const s = st.session; if (s && s.settled && !(o.chains.includes(s.chain!) && s.namespaces!.eip155!.accounts!.some(a => caip(a)![0] === s.chain))) st.session = null; }
   const save = () => store.set(JSON.stringify(st));
 
-  let ws: Socket | null = null, opening: Promise<void> | null = null, rid = 0, seq = 0, closed = false, retrying = false, delay = 0;
+  let ws: Socket | null = null, opening: Promise<void> | null = null, rid = 0, seq = 0, closed = false, retrying = false, delay = 0, taking = 0;
+  const early: Wire[] = [];
   const wait = o.relayMs || 15000;
   const calls = new Map<string, Waiter>(), waits = new Map<number, Waiter>(), seen = new Set<string>();
   let approval: { resolve(s: Session): void; reject(e: Error): void } | null = null;
@@ -183,7 +188,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
 
   function rpc(method: string, params: unknown): Promise<unknown> {
     return new Promise((resolve, reject) => {
-      const id = String(clock.now() * 1000000 + (rid++ % 1000000)), sock = ws!; calls.set(id, { resolve, reject }); sock.send(JSON.stringify({ id, jsonrpc: '2.0', method, params }));
+      /* Within 2^53, so the counter is not lost to rounding and two calls in one millisecond differ. */
+      const id = String(clock.now() * 1000 + (rid++ % 1000)), sock = ws!; calls.set(id, { resolve, reject }); sock.send(JSON.stringify({ id, jsonrpc: '2.0', method, params }));
       /* A relay that takes a call and never answers it is hung up on, so the next call opens afresh. */
       clock.after(wait, () => { if (calls.delete(id)) { reject(new Error('the relay did not answer')); sock.close(); } });
     });
@@ -213,7 +219,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       });
       ws = sock;
       /* The relay is not trusted either: a frame that is not what the protocol says is dropped. */
-      sock.onmessage = e => { try { inbound(JSON.parse(e.data as string)); } catch (x) { emit('error', x as Error); } };
+      sock.onmessage = e => { if (typeof e.data != 'string' || e.data.length > 300000) return; try { inbound(JSON.parse(e.data), sock); } catch (x) { emit('error', x as Error); } };
       sock.onclose = () => {
         /* A socket already replaced has nothing of the live one's to fail. */
         if (ws !== sock) return;
@@ -222,10 +228,11 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       };
       const topics = Object.keys(keys());
       if (topics.length) {
-        await rpc('irn_batchSubscribe', { topics });
-        const got = await rpc('irn_batchFetchMessages', { topics }).catch(() => null) as { messages?: { topic: string; message: string }[] } | null;
+        /* A socket that could not subscribe would hear nothing: it is closed, so the loop opens another. */
+        await rpc('irn_batchSubscribe', { topics }).catch(e => { sock.close(); throw e; });
+        const got = await rpc('irn_batchFetchMessages', { topics }).catch(() => null) as { messages?: unknown } | null;
         /* One held message the client cannot read must not keep the socket from opening. */
-        for (const m of (got && got.messages) || []) await message(m.topic, m.message).catch(e => emit('error', e));
+        for (const m of (got && Array.isArray(got.messages) ? got.messages : [])) await message(m && m.topic, m && m.message).catch(e => emit('error', e));
       }
       emit('status', 'online');
     })().finally(() => { opening = null; });
@@ -238,9 +245,9 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     await rpc('irn_publish', { topic, message: encode(key, obj, random(12)), ttl, prompt: !!prompt, tag: tagNo });
   }
 
-  function inbound(p: any): void {
+  function inbound(p: any, sock: Socket): void {
     if (p.method === 'irn_subscription') {
-      ws!.send(JSON.stringify({ id: p.id, jsonrpc: '2.0', result: true }));
+      sock.send(JSON.stringify({ id: p.id, jsonrpc: '2.0', result: true }));
       message(p.params.data.topic, p.params.data.message).catch(e => emit('error', e));
     } else if (calls.has(String(p.id))) {
       const c = calls.get(String(p.id))!; calls.delete(String(p.id));
@@ -276,8 +283,10 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   /** The wallet's answer to the proposal: its public key, which fixes the session's key and topic. */
   async function proposed(m: Wire): Promise<void> {
     const p = st.pending!;
-    /* The wallet's first answer stands: a refusal after its key was taken is not one. */
-    if (p.session) return;
+    /* The wallet's first answer stands, marked before anything is awaited: a refusal after its key
+       was taken, or a second answer arriving with the first, is not one. */
+    if (p.session || taking === p.id) return;
+    taking = p.id;
     if (m.error) { st.pending = null; save(); return settle(null, fail(m.error.message, 'the wallet declined', m.error.code)); }
     const theirs = str(m.result && m.result.responderPublicKey);
     if (!theirs || !/^[0-9a-f]{64}$/.test(theirs)) return;
@@ -296,27 +305,36 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
        session, the newest fifty, and one older than all of those is not new either. */
     const done = s.done ||= [];
     if (done.includes(m.id) || (done.length > 49 && m.id < Math.min(...done))) return;
-    done.push(m.id); if (done.length > 50) done.splice(done.indexOf(Math.min(...done)), 1);
     const settling = m.method === 'wc_sessionSettle';
-    /* One settle, first, and everything else only after it. */
-    if (settling === s.settled) return save();
+    /* One settle, first. A request the relay hands over before it is held, a few, and taken after it. */
+    if (settling && s.settled) return;
+    if (!settling && !s.settled) { if (early.length < 8 && !early.some(e => e.id === m.id)) early.push(m); return; }
+    done.push(m.id); if (done.length > 50) done.splice(done.indexOf(Math.min(...done)), 1);
     if (settling) {
-      const e = expiry(q.expiry), n = namespaces(q.namespaces), chain = n.eip155!.accounts!.map(a => caip(a)![0]).find(asked);
+      /* The page's own order picks the chain requests name by default, not the wallet's. */
+      const e = expiry(q.expiry), n = namespaces(q.namespaces), have = n.eip155!.accounts!.map(a => caip(a)![0]), chain = o.chains.find(c => have.includes(c));
       /* A session with nobody in it, on none of the page's chains, or with no end, is refused whole. */
-      if (!chain || !e || e < secs()) { bye(s); st.session = st.pending = null; save(); return settle(null, new Error('the wallet approved no account on this page\'s chains')); }
+      if (!chain || !e || e < secs()) { bye(s); st.session = st.pending = null; early.length = 0; save(); return settle(null, new Error('the wallet approved no account on this page\'s chains')); }
       Object.assign(s, { settled: true, expiry: Math.min(e, secs() + WEEK), namespaces: n, peer: metadata(q.controller && q.controller.metadata), chain });
-      st.pending = null; save(); ends(s); await reply(); settle(view());
+      /* The page is told before the answer goes out, so a relay that fails it cannot leave the approval waiting. */
+      st.pending = null; save(); ends(s); settle(view());
+      for (const x of early.splice(0)) await request(topic, x);
+      await reply();
     } else if (m.method === 'wc_sessionUpdate') {
       /* An update naming no valid account is ignored, unanswered: applying it would leave a session with nobody in it. */
-      const n = namespaces(q.namespaces); if (!n.eip155!.accounts!.length) return;
+      const n = namespaces(q.namespaces), have = n.eip155!.accounts!.map(a => caip(a)![0]), chain = have.includes(s.chain!) ? s.chain : o.chains.find(c => have.includes(c));
+      /* An update that keeps none of the page's chains would leave requests nowhere to go: ignored too. */
+      if (!chain) return;
       /* The newest valid list wins, whichever message carried it: an older `accountsChanged` no longer shadows this. */
-      s.namespaces = n; delete s.accounts; save(); await reply(); emit('accounts', accountsOf(s));
+      s.namespaces = n; delete s.accounts; save(); emit('accounts', accountsOf(s));
+      if (chain !== s.chain) { s.chain = chain; save(); emit('chain', chain); }
+      await reply();
     }
     /* Only later, and never past the protocol's week from now. */
     else if (m.method === 'wc_sessionExtend') { const e = expiry(q.expiry); if (e && e > s.expiry!) { s.expiry = Math.min(e, secs() + WEEK); ends(s); } save(); await reply(); }
     else if (m.method === 'wc_sessionPing') await reply();
     else if (m.method === 'wc_sessionEvent') {
-      const ev = q.event || {}, chain = typeof ev.data == 'object' ? 0 : Number(ev.data);
+      const ev = q.event || {}, chain = Number.isSafeInteger(ev.data) || /^(0x[0-9a-f]{1,13}|\d{1,15})$/i.test(str(ev.data) || '') ? Number(ev.data) : 0;
       /* MetaMask adds the network it is on to every session and announces it at once, asked for or
          not. Following it would send a testnet page's transactions to mainnet. */
       if (ev.name === 'chainChanged' && asked(chain) && chainsOf(s).includes(chain)) { s.chain = chain; save(); emit('chain', chain); }
@@ -329,8 +347,9 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   const bye = (s: Record_) => publish(s.topic, { id: payloadId(), jsonrpc: '2.0', method: 'wc_sessionDelete', params: { code: 6000, message: 'User disconnected.' } }, 1112, 86400).catch(() => {});
   /* A session ends at its expiry by a timer, so reading it never changes it. A timer left over from before an extension finds the session not yet due. */
   const over = (s: Record_) => s.expiry! <= secs();
-  const ends = (s: Record_) => clock.after(Math.max(0, s.expiry! - secs()) * 1000 + 1000, () => { if (st.session === s && over(s)) drop(); });
-  function drop(): void { st.session = null; st.reqs = {}; save(); waits.forEach(w => w.reject(new Error('the wallet disconnected'))); waits.clear(); emit('disconnect'); }
+  const timed = new WeakMap<Record_, number>();
+  const ends = (s: Record_) => { if (timed.get(s) === s.expiry) return; timed.set(s, s.expiry!); clock.after(Math.max(0, s.expiry! - secs()) * 1000 + 1000, () => { if (timed.get(s) === s.expiry) timed.delete(s); if (st.session === s) { if (over(s)) drop(); else ends(s); } }); };
+  function drop(): void { st.session = null; st.reqs = {}; early.length = 0; save(); waits.forEach(w => w.reject(new Error('the wallet disconnected'))); waits.clear(); emit('disconnect'); }
 
   /* Read through the check again, since a record may have been stored before there was one. */
   const eip = (s: Record_) => ((s.namespaces && s.namespaces.eip155 && s.namespaces.eip155.accounts) || []).map(caip).filter(a => !!a);
@@ -345,7 +364,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     capabilities: async () => ({ relay: await crypto.available() }),
     async resume() {
       const s = st.session;
-      if (st.pending && st.pending.expiry < secs()) st.pending = null;
+      /* A pairing that expired while the page was away takes the session it was waiting on with it. */
+      if (st.pending && st.pending.expiry < secs()) { st.pending = null; if (s && !s.settled) st.session = null; }
       if (s && s.settled) { if (over(s)) st.session = null; else ends(s); }
       if (!st.session) st.reqs = {};
       save();
@@ -358,7 +378,10 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       const expiry = secs() + 300;
       /* Whoever was waiting on the pairing or the session this one replaces is told so. */
       const was = approval; approval = null; if (was) was.reject(new Error('a new pairing was started')); waits.forEach(w => w.reject(new Error('the wallet disconnected'))); waits.clear();
-      st.pending = { id, topic, key, priv: kp.priv, pub: kp.pub, expiry }; st.session = null; st.reqs = {}; save();
+      /* A session this pairing replaces is ended with its wallet, and the page is told, as by `disconnect()`. */
+      const ended = live(); if (ended) bye(ended);
+      st.pending = { id, topic, key, priv: kp.priv, pub: kp.pub, expiry }; st.session = null; st.reqs = {}; early.length = 0; save();
+      if (ended) emit('disconnect');
       const done = new Promise<Session>((resolve, reject) => { approval = { resolve, reject }; });
       done.catch(() => {});
       clock.after(300000, () => { if (st.pending && st.pending.id === id) { st.pending = null; if (st.session && !st.session.settled) st.session = null; save(); settle(null, new Error('the pairing expired')); } });

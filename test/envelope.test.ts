@@ -84,3 +84,12 @@ test('an envelope under another key is refused', () => {
 
   assert.throws(() => decode('f0'.repeat(32), envelope), /bad tag/);
 });
+
+test('a key or nonce of the wrong length is refused, even as a view into a longer buffer', () => {
+  const big = bytes(64), nonce = bytes(12), sealed = seal(bytes(32), nonce, bytes(10));
+
+  for (const [key, n] of [[big.subarray(0, 16), nonce], [bytes(32), big.subarray(0, 8)]] as const) {
+    assert.throws(() => seal(key, n, bytes(10)), /bad key or nonce/);
+    assert.throws(() => open(key, n, sealed), /bad key or nonce/);
+  }
+});
