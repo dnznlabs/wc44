@@ -38,6 +38,10 @@ Ruled by Denizen in Claude Code on 2026-12-15 and written on [#18](https://githu
 7. **Coinbase Wallet is not offered.** It takes a pairing by neither its camera nor its link ([#19](https://github.com/dnznlabs/wc44/issues/19)), so the library carries no link for it. Rejected: looking for a route that connects.
 8. **The Android Studio emulator stands in for a real Android phone in M01's criterion 8.** The matrix ran on an iPhone and the emulator, and their failures were the same.
 
+Ruled by Denizen on Telegram on 2026-12-17, on [#29](https://github.com/dnznlabs/wc44/issues/29), taking its option 1:
+
+9. **M02's widget set is three elements: `<wc44-connect>`, `<wc44-account>` and `<wc44-log>`.** `<wc44-connect>` is the picker: browser wallets, the QR code, the links and a copy button. `<wc44-account>` shows the wallet, account, chain and relay status, with "Open the wallet to approve" and Disconnect. `<wc44-log>` is the event log, which a page may leave out. Signing and sending stay page code, the dev wallet's included. Rejected: one `<wc44-wallet>` element with attributes hiding its parts, because a site could not place the account and the picker apart; and adding `<wc44-sign>` and `<wc44-send>`, because what a dapp signs or sends is its own, so every real site would replace them while they still added size and became public interface at M03.
+
 ## Findings carried forward
 
 - **The QR code uses one fixed mask** instead of the best of eight (`AGENTS.md` § Gotchas). It is valid and reads back at every size tested. It stays as it is unless a camera in M01's device matrix fails to read it, which would make choosing among the eight M02's work.
