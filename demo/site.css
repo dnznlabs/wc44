@@ -10,3 +10,6 @@ code, pre { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .8
 pre { margin: 0; padding: var(--wc44-pad); background: var(--wc44-bg); border: 1px solid var(--wc44-border); border-radius: var(--wc44-radius); overflow: auto; }
 select { font: inherit; font-size: .85em; background: var(--wc44-bg); color: inherit; border: 1px solid var(--wc44-border); border-radius: var(--wc44-radius); padding: 2px 6px; }
 .muted { color: var(--wc44-muted); font-size: .85em; }
+/* A frame names the element inside it, so one that is showing nothing still has a place on the page. */
+.frame { margin: 0; padding: var(--wc44-pad); min-height: 1.5em; min-width: 0; border: 1px dashed var(--wc44-border); border-radius: var(--wc44-radius); }
+.frame legend { padding: 0 6px; color: var(--wc44-muted); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .8em; }
