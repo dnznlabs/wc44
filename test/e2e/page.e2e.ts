@@ -92,7 +92,7 @@ console.log('ok  a wallet in the browser connects, signs, and is resumed after a
   }
   await site.goto(PAGE + 'widget'); await site.waitForSelector('wc44-connect [part=box]'); await site.waitForSelector('wc44-log [part=log]');
   /* The styled example is a working wallet: the chip opens the panel, and the page prints its own source. */
-  await site.goto(PAGE + 'style'); assert.equal(await site.textContent('.wallet summary'), 'Connect wallet');
+  await site.goto(PAGE + 'style'); assert.equal(await site.textContent('.wallet summary'), 'connect');
   assert.equal(await site.isVisible('wc44-connect'), false); await site.click('.wallet summary'); await site.waitForSelector('wc44-connect [part=box]', { state: 'visible' });
   for (const [show, text] of [['.corner', '<wc44-account>'], ['#look', '::part(disconnect)'], ['#chip', '.wallet summary'], ['#script', 'wallet.session()'], ['.own', '<dialog>'], ['#own-look', '.own .chip'], ['#own-script', 'qrSvg(uri)']]) assert.ok((await site.textContent(`pre[data-show="${show}"]`))!.includes(text!), show);
   /* The second example has no wc44 element in it: its own chip opens its own dialog. */
