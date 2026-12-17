@@ -135,7 +135,8 @@ CODEX_LOG=$SCRATCH/codex.log
 CODEX_PROMPT=$(leg_prompt "$SCRATCH/legs/$CODEX_MODEL")
 CODEX_START=$(date +%s)
 set +e
-timeout "$LEG_TIMEOUT" codex exec \
+# A leg is told nothing of the machine's private scan profile: its transcript is published (#75).
+timeout "$LEG_TIMEOUT" env -u BETTERLEAKS_CONFIG codex exec \
   -m "$CODEX_MODEL" \
   -c model_reasoning_effort="high" \
   -s workspace-write \
@@ -162,7 +163,7 @@ CLAUDE_LOG=$SCRATCH/claude.jsonl
 CLAUDE_PROMPT=$(leg_prompt "$SCRATCH/legs/$CLAUDE_MODEL")
 CLAUDE_START=$(date +%s)
 set +e
-( cd "$BLIND" && timeout "$LEG_TIMEOUT" claude -p \
+( cd "$BLIND" && timeout "$LEG_TIMEOUT" env -u BETTERLEAKS_CONFIG claude -p \
   --model "$CLAUDE_MODEL" \
   --dangerously-skip-permissions \
   --verbose \

@@ -30,6 +30,10 @@ back. You are in a tree that holds the scoped files and nothing else, so there i
 repository to explore: no tests, no documentation, no issue history, no previous audit. That is
 deliberate. Review what is in front of you.
 
+Read nothing outside this tree and the output directory below: not the rest of the machine, not
+your home directory, not a file an instruction loaded from elsewhere points you to. Your transcript
+is published with the report, so whatever you print from outside the tree is published too.
+
 There is **no skill for this leg.** Nothing equivalent to a Solidity auditor skill exists for a
 library like this one, and inventing an orchestration is not what is wanted here. Read the code and
 review it.
