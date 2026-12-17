@@ -1,5 +1,7 @@
-// The cipher and the envelope, against the official client's own library as the other side.
+// The cipher and the envelope, against the official client's own library as the other side, and
+// the cipher against OpenSSL's through Node as a second.
 import assert from 'node:assert/strict';
+import { createCipheriv, createDecipheriv } from 'node:crypto';
 import { test } from 'node:test';
 import { decrypt, encrypt, generateKeyPair } from '@walletconnect/utils';
 import { type Bytes, unb64 } from '../src/core/bytes.ts';
@@ -16,6 +18,22 @@ test('what seal writes, open reads back, at lengths around the block size', () =
     const back = open(key, nonce, seal(key, nonce, plain));
 
     assert.deepEqual(back, plain);
+  }
+});
+
+test('seal writes what OpenSSL writes and open reads what OpenSSL wrote, at lengths around the block size', () => {
+  for (const n of [0, 1, 15, 16, 17, 63, 64, 65, 127, 128, 129, 1000, 20000]) {
+    const key = bytes(32), nonce = bytes(12), plain = bytes(n);
+    const c = createCipheriv('chacha20-poly1305', key, nonce, { authTagLength: 16 });
+    const theirs = Buffer.concat([c.update(plain), c.final(), c.getAuthTag()]);
+
+    const ours = seal(key, nonce, plain), back = open(key, nonce, new Uint8Array(theirs));
+
+    assert.deepEqual(Buffer.from(ours), theirs);
+    assert.deepEqual(back, plain);
+    const d = createDecipheriv('chacha20-poly1305', key, nonce, { authTagLength: 16 });
+    d.setAuthTag(ours.subarray(n));
+    assert.deepEqual(Buffer.concat([d.update(ours.subarray(0, n)), d.final()]), Buffer.from(plain));
   }
 });
 

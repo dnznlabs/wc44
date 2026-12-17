@@ -1,0 +1,54 @@
+# The files this project's audit reads, one repo-relative path per line.
+# `#` comments and blank lines are ignored by scripts/audit.sh; the legs receive the paths alone.
+#
+# Everything a page loads from the package, plus the program that builds it. The method and the
+# reasoning behind named-file scope are in README.md.
+
+src/core/bytes.ts
+src/core/cipher.ts
+src/core/emitter.ts
+src/core/envelope.ts
+src/core/jwt.ts
+src/core/link.ts
+src/core/ports.ts
+src/core/qr.ts
+src/core/wallet.ts
+src/adapters/clock/system.ts
+src/adapters/crypto/webcrypto.ts
+src/adapters/socket/websocket.ts
+src/adapters/store/local.ts
+src/adapters/store/memory.ts
+src/adapters/wallets/eip6963.ts
+src/index.ts
+src/widgets/index.ts
+src/widgets/css.ts
+src/widgets/themes/dev.css
+src/widgets/themes/light.css
+tools/build.ts
+
+# ---- excluded, each with its reason -------------------------------------------------------------
+#
+# src/adapters/clock/memory.ts, src/adapters/socket/memory.ts, src/adapters/wallets/memory.ts
+#     Not shipped. They are the tests' backends and `src/index.ts` imports none of them.
+#     `src/adapters/store/memory.ts` is in scope because `createWallet()` falls back to it.
+#
+# test/
+#     Not shipped. The tests are the other half of the method rather than a subject of it: where a
+#     property can be asserted a test beats a finding, and a test that was wrong would show up as a
+#     finding against the code it guards.
+#
+# demo/, tools/serve.ts
+#     The dev site and its local host. Neither is in the package: `npm/package.json` lists `lib`
+#     alone and `test/pack.test.ts` holds the tarball to it. A bug there reaches a developer on
+#     localhost, not a visitor. `demo/` joins this list when the on-chain dapp is built from it.
+#
+# tools/size.ts
+#     Prints a measurement. A bug in it costs a wrong figure, not an attack on anybody's browser.
+#
+# npm/package.json, npm/README.md
+#     What the package says about itself. The `exports` map is held by `test/pack.test.ts`.
+#
+# devbox.json, devbox.lock, package.json, package-lock.json, mk/, .github/
+#     The toolchain and the gate, not the package. `tools/build.ts` is in scope because it composes
+#     what ships. Its own dependencies, esbuild above all, are outside the review, and README.md
+#     § Known limits says so.
