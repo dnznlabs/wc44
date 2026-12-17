@@ -22,6 +22,8 @@ export interface Wallet {
   /** With a wallet's `id`, asks that wallet in the browser. With none, starts a relay pairing and
       also returns its `uri`, for links and for a code. `approval` settles either way. */
   connect(id?: string): Promise<{ uri?: string; approval: Promise<Session> }>;
+  /** The link of a relay pairing still waiting for its wallet, or null. */
+  pairing(): string | null;
   resume(): Promise<Session | null>;
   links: WalletLink['links'];
   wake(): string | null;
@@ -109,7 +111,7 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
       if (!inj) inj = injectedLink(d, emit);
       return inj.session() || inj.open(true);
     })().finally(() => { resuming = null; }),
-    links: relay.links,
+    links: relay.links, pairing: relay.pairing,
     wake: () => { const a = active(); return a ? a.wake() : null; },
     asking: () => { const a = active(); return a ? a.asking() : 0; },
     request(q) { const a = active(); return a ? a.request(q) : Promise.reject(new Error('no wallet connected')); },

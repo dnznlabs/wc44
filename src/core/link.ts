@@ -75,6 +75,9 @@ export interface WalletLink {
   resume(): Promise<Session | null>;
   /** Starts a pairing. `uri` is what the wallet is given; `approval` settles when it answers. */
   connect(): Promise<{ uri: string; approval: Promise<Session> }>;
+  /** The link of a pairing that was offered and is neither answered nor out of time, or null. It
+      outlives a reload, which a phone's browser may do while its user is in the wallet. */
+  pairing(): string | null;
   /** One link per well-known wallet that hands it the pairing; the last is the bare `wc:` URI. */
   links(uri: string): { name: string; href: string }[];
   /** Where to send the user so the wallet comes to the front for an approval, if it said. The
@@ -89,7 +92,7 @@ export interface WalletLink {
 }
 
 interface Namespaces { eip155?: { accounts?: string[] } }
-interface Pairing { id: number; topic: string; key: string; priv: string; pub: string; expiry: number; session?: { topic: string; key: string } }
+interface Pairing { id: number; topic: string; key: string; priv: string; pub: string; expiry: number; sent?: boolean; session?: { topic: string; key: string } }
 interface Record_ { topic: string; key: string; settled: boolean; expiry?: number; namespaces?: Namespaces; peer?: Metadata; chain?: number; accounts?: string[] }
 interface State { rk: Keypair | null; pending: Pairing | null; session: Record_ | null; reqs: { [id: string]: string } }
 /* A decrypted message. The topic's key authenticates it, which says only that the peer sent it:
@@ -149,6 +152,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   const keys = () => { const k: { [topic: string]: string } = {}; if (st.pending) k[st.pending.topic] = st.pending.key; if (st.session) k[st.session.topic] = st.session.key; return k; };
   const payloadId = () => clock.now() * 1000 + (seq++ % 1000);
   const secs = () => Math.floor(clock.now() / 1000);
+  const pairing = () => { const p = st.pending; return p && p.sent && p.expiry > secs() ? 'wc:' + p.topic + '@2?expiryTimestamp=' + p.expiry + '&relay-protocol=irn&symKey=' + p.key : null; };
   /* A request's id starts with the time it was made, and the wallet is given 300 s for it. */
   const asking = () => Object.keys(st.reqs).filter(id => +id / 1e6 > secs() - 300).length, told = () => emit('asking', asking());
 
@@ -293,8 +297,11 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
         requiredNamespaces: {}, optionalNamespaces: { eip155: { chains, methods: o.methods || METHODS, events: ['chainChanged', 'accountsChanged'] } },
         relays: [{ protocol: 'irn' }], proposer: { publicKey: kp.pub, metadata: o.metadata }, expiryTimestamp: expiry, pairingTopic: topic,
       } }, 1100, 300, true);
-      return { uri: 'wc:' + topic + '@2?expiryTimestamp=' + expiry + '&relay-protocol=irn&symKey=' + key, approval: done };
+      /* Only a proposal the relay took is one a wallet can answer. */
+      if (st.pending && st.pending.id === id) { st.pending.sent = true; save(); }
+      return { uri: pairing()!, approval: done };
     },
+    pairing,
     links: uri => WALLETS.map(([name, base]) => ({ name, href: base ? base + encodeURIComponent(uri) : uri })),
     wake() { const r = (st.session && st.session.peer && st.session.peer.redirect) || {}; return safeUrl(r.native) || safeUrl(r.universal) || null; },
     asking,

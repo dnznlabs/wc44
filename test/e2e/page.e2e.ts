@@ -30,7 +30,9 @@ const url = PAGE + '?relay=' + encodeURIComponent('ws://127.0.0.1:' + PORT);
 const logged = (p: Page, what: string) => p.waitForFunction(w => document.querySelector('wc44-log')!.shadowRoot!.textContent!.includes(w), what);
 const logText = (p: Page) => p.evaluate(() => document.querySelector('wc44-log')!.shadowRoot!.textContent!);
 await page.goto(url);
-await page.fill('#pid', 'test'); await page.click('wc44-connect [part=pair]');
+/* This page is on a phone, so the picker pairs unasked; the wallet made for the new project ID takes that pairing up. */
+await page.waitForSelector('wc44-connect [part=link]');
+await page.fill('#pid', 'test');
 await page.waitForSelector('wc44-connect [part=link]');
 const names = await page.$$eval('wc44-connect [part=link]', a => a.map(x => x.textContent));
 const uri = (await page.$$eval('wc44-connect [part=link]', a => a.map(x => x.getAttribute('href')!))).at(-1)!;
@@ -88,10 +90,10 @@ console.log('ok  a wallet in the browser connects, signs, and is resumed after a
     assert.equal(res!.status(), 200, path);
     await site.waitForFunction(() => !!customElements.get('wc44-connect'));
   }
-  await site.goto(PAGE + 'widget'); await site.waitForSelector('wc44-connect [part=pair]'); await site.waitForSelector('wc44-log [part=log]');
+  await site.goto(PAGE + 'widget'); await site.waitForSelector('wc44-connect [part=box]'); await site.waitForSelector('wc44-log [part=log]');
   /* The styled example is a working wallet: the chip opens the panel, and the page prints its own source. */
   await site.goto(PAGE + 'style'); assert.equal(await site.textContent('.wallet summary'), 'Connect wallet');
-  assert.equal(await site.isVisible('wc44-connect [part=pair]'), false); await site.click('.wallet summary'); await site.waitForSelector('wc44-connect [part=pair]', { state: 'visible' });
+  assert.equal(await site.isVisible('wc44-connect'), false); await site.click('.wallet summary'); await site.waitForSelector('wc44-connect [part=box]', { state: 'visible' });
   for (const [show, text] of [['.wallet', '<wc44-account>'], ['#look', '::part(disconnect)'], ['#chip', '.wallet summary'], ['#script', 'wallet.session()'], ['.own', '<dialog>'], ['#own-look', '.own .chip'], ['#own-script', 'qrSvg(uri)']]) assert.ok((await site.textContent(`pre[data-show="${show}"]`))!.includes(text!), show);
   /* The second example has no wc44 element in it: its own chip opens its own dialog. */
   assert.equal(await site.locator('.own').locator('wc44-connect,wc44-account,wc44-log').count(), 0); await site.click('.own .chip'); await site.waitForSelector('.own dialog[open] .phone', { state: 'visible' });
@@ -105,7 +107,7 @@ console.log('ok  a wallet in the browser connects, signs, and is resumed after a
   await page3.goto(url + '&log=off');
   await page3.waitForSelector('wc44-connect [part=box]');
   assert.equal(await page3.evaluate(() => document.querySelectorAll('wc44-log').length), 0);
-  await page3.fill('#pid', 'test'); await page3.click('wc44-connect [part=pair]');
+  await page3.fill('#pid', 'test');
   await page3.waitForSelector('wc44-connect [part=link]');
   console.log('ok  with the log off the page has no log element and still starts a pairing');
 }

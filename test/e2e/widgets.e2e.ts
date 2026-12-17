@@ -199,6 +199,22 @@ console.log('ok  a hostile wallet\'s name is text, its link and bad icons are go
   const read = jsQR(new Uint8ClampedArray(png.data), png.width, png.height);
   assert.match(last, /^wc:/); assert.equal(read && read.data, last); assert.equal(await held.$('wc44-connect [part=pair]'), null);
   console.log('ok  on a phone <wc44-connect> starts the pairing itself, and shows the code and the links to wallet apps');
+  /* A phone may reload the page while its user is in the wallet: the pairing offered is the one still offered, and the wallet's answer to it lands. */
+  await held.reload();
+  await held.waitForSelector('wc44-connect [part=link]');
+  assert.equal((await held.$$eval('wc44-connect [part=link]', a => a.map(x => x.getAttribute('href')!))).at(-1), last);
+  await plain.pair({ uri: last });
+  await held.waitForSelector('wc44-account [part=name]');
+  assert.equal(await held.textContent('wc44-account [part=name]'), 'Test Wallet');
+  console.log('ok  after a reload the same pairing is offered, and a wallet that approves it is connected');
+  /* With `manual` the picker waits to be asked, on a phone as anywhere. */
+  await held.click('wc44-account [part=disconnect]');
+  await held.evaluate(() => { localStorage.clear(); });
+  await held.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => document.querySelector('wc44-connect')!.setAttribute('manual', '')); });
+  await held.reload();
+  await held.waitForSelector('wc44-connect [part=pair]'); await held.waitForTimeout(500);
+  assert.equal(await held.$('wc44-connect [part=link]'), null);
+  console.log('ok  with the attribute manual the picker on a phone starts nothing unasked');
   await phone.close();
 }
 assert.deepEqual(errors, []);

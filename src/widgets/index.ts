@@ -29,7 +29,7 @@ function hub(w: Wallet): Hub {
     const resume = () => { w.resume().then(all, all); };
     hubs.set(w, made);
     w.on('status', s => { made.status = s; all(); });
-    for (const name of ['session', 'accounts', 'chain', 'disconnect', 'wallets', 'asking'] as const) w.on(name, all);
+    for (const name of ['session', 'accounts', 'chain', 'disconnect', 'wallets', 'asking', 'error'] as const) w.on(name, all);
     w.capabilities().then(c => { made.relay = c.relay; all(); }, all);
     /* A wallet no element shows any more is left alone: the page may have closed it. */
     document.addEventListener('visibilitychange', () => { if (!document.hidden && made.subs.size) resume(); });
@@ -87,33 +87,32 @@ const COPY = '<svg viewBox="0 0 16 16" width="1em" height="1em" fill="none" stro
 
 /** The picker: wallets in this browser, and a phone wallet by QR code, with links to wallet apps
     when the page is itself on a phone. It shows nothing while a wallet is connected. Fires
-    `wc44-error` when a connection fails. */
+    `wc44-error` when a connection fails. With the attribute `manual` it never starts a pairing
+    that was not asked for. */
 class Wc44Connect extends Base {
-  #uri: string | null = null;
   #seen = false;
   #tried = false;
-  override connectedCallback(): void {
-    super.connectedCallback();
-    new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { this.#seen = true; if (this.wallet) this.#auto(this.wallet); } }).observe(this);
-  }
-  /* A pairing belongs to the wallet that made it. */
-  protected override attach(): void { this.#uri = null; }
+  #io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { this.#seen = true; if (this.wallet) this.#auto(this.wallet); } });
+  override connectedCallback(): void { super.connectedCallback(); this.#io.observe(this); }
+  disconnectedCallback(): void { this.#io.disconnect(); }
+  /* The pairing shown is the wallet's own record of one, so a reload shows the same code again. */
   protected state(w: Wallet, h: Hub): unknown {
-    if (w.session()) { this.#uri = null; this.#tried = false; }
-    return [!w.session(), w.wallets(), h.relay, this.#uri];
+    if (w.session()) this.#tried = false;
+    return [!w.session(), w.wallets(), h.relay, w.pairing()];
   }
   /* On a phone with no wallet in the browser there is one way to connect, so the pairing starts
      when the picker is first on screen, once: if it fails, the button is there to try again. It
-     waits for the resume, because starting a pairing ends a stored session. */
+     waits for the resume, because starting a pairing ends a stored session, and leaves alone a
+     pairing already offered, which a wallet may be answering at this moment. */
   #auto(w: Wallet): void {
-    if (this.#tried || !this.#seen || !phone()) return;
+    if (this.#tried || !this.#seen || !phone() || this.hasAttribute('manual')) return;
     this.#tried = true;
-    Promise.all([w.resume(), w.capabilities()]).then(([s, c]) => { if (!s && c.relay && !this.#uri && !w.wallets().length && this.wallet === w) this.#pair(w); }, () => {});
+    Promise.all([w.resume(), w.capabilities()]).then(([s, c]) => { if (!s && c.relay && !w.pairing() && !w.wallets().length && this.wallet === w) this.#pair(w); }, () => {});
   }
   protected draw(w: Wallet, h: Hub): Node[] {
     if (w.session()) return [];
     this.#auto(w);
-    const here = w.wallets(), uri = this.#uri, out: Node[] = [];
+    const here = w.wallets(), uri = w.pairing(), out: Node[] = [];
     if (here.length) out.push(el('span', 'label', 'Wallets in this browser'));
     for (const { id, name, icon } of here) out.push(el('button', 'wallet', null, { onclick: () => { w.connect(id).then(c => c.approval).then(this.paint, this.fail); } }, [...(icon ? [el('img', 'icon', null, { src: icon, alt: '' })] : []), el('span', 'wallet-name', name)]));
     if (h.relay === false) out.push(el('span', 'note', 'This browser cannot reach a wallet on a phone.'));
@@ -127,13 +126,12 @@ class Wc44Connect extends Base {
     return out;
   }
   #pair(w: Wallet, asked?: boolean): void {
-    w.connect().then(({ uri, approval }) => {
-      if (this.wallet !== w) return;
-      this.#uri = uri || null; this.paint();
+    w.connect().then(({ approval }) => {
+      this.paint();
       /* The button that had the focus is gone; the next control that helps takes it. */
       const copy = asked && this.root.querySelector<HTMLElement>('[part=copy]'); if (copy) copy.focus({ preventScroll: true });
-      approval.then(this.paint, e => { this.#uri = null; this.paint(); this.fail(e); });
-    }, this.fail);
+      approval.then(this.paint, e => { this.paint(); this.fail(e); });
+    }, e => { this.paint(); this.fail(e); });
   }
 }
 
@@ -154,7 +152,7 @@ class Wc44Account extends Base {
       row('wallet', ...(icons && icons[0] ? [el('img', 'icon', null, { src: icons[0], alt: '' })] : []),
         url ? el('a', 'name', name || 'Wallet', { href: url, target: '_blank', rel: 'noopener noreferrer' }) : el('span', 'name', name || 'Wallet'),
         el('span', 'via', relay ? 'by relay' : 'in this browser')),
-      row('account', copy, el('span', 'account', a.slice(0, 6) + '…' + a.slice(-4), { title: a })),
+      row('account', copy, el('span', 'account', a && a.slice(0, 6) + '…' + a.slice(-4), { title: a })),
       row('chain', el('span', 'chain', String(s.chain))),
       ...(relay ? [row('relay', el('span', 'status', h.status))] : []),
       ...(wake ? [el('a', 'wake', 'Open the wallet to approve', { href: wake })] : []),

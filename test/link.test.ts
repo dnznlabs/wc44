@@ -217,6 +217,26 @@ for (const scheme of ['javascript:', 'JavaScript:', '  javascript:', 'java\tscri
   });
 }
 
+test('a pairing offered is given again until it is answered, and by a link made later on the same store', async () => {
+  const { link, relay, ports } = setup();
+  const before = link.pairing();
+  const { uri, approval } = await link.connect();
+  const offered = link.pairing(), reloaded = composeWalletLink(OPTS, ports).pairing();
+
+  wallet(relay, uri, () => null); await approval;
+
+  assert.equal(before, null); assert.equal(offered, uri); assert.equal(reloaded, uri); assert.equal(link.pairing(), null);
+});
+
+test('a pairing past its time is not offered', async () => {
+  const clock = createMemoryClock(1_800_000_000_000), { link } = setup(clock);
+  const { uri } = await link.connect();
+
+  const offered = link.pairing(); clock.advance(301_000);
+
+  assert.equal(offered, uri); assert.equal(link.pairing(), null);
+});
+
 test('asking counts the requests the wallet has not answered, and says so each time it changes', async () => {
   const { link, relay } = setup();
   const { uri, approval } = await link.connect();
