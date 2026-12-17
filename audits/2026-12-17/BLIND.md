@@ -1,0 +1,62 @@
+# Blind tree — 2026-12-17
+
+The legs ran outside the repository, in a tree holding only the scoped files. The commit
+below is that tree's own, not this project's, so the hashes are what tie the run to the
+source that was read. See `../README.md` § Running blind.
+
+```
+review commit     1b6d8d0b15a1ee1e8d6a8748d67ef31708610394
+blind commit      d3a89965fbef57dc050aab8c2bfde1ac8bfcba0a
+```
+
+## In the repository, at the review commit
+
+```
+c7ed8e3f38d6e30424eb15ebdd8e13cf086015170f5e7b3f8d387ef87bbd8d67  src/core/bytes.ts
+6c2f072a2f57c7f4c7bff97d1c92a803acf68f1b1807f5d5cad50e1caf159c97  src/core/cipher.ts
+4de3970d6e911ae210cee98753b4851253020d2d403463f50ce309d7b23f2ed4  src/core/emitter.ts
+945f975d7a95eb479571c1c9e565fc56871c37b52fcb61924784f793ae9851d9  src/core/envelope.ts
+bb655aaaf2603f485a76708277c498a7680880699cea5e167fd44e91053865ed  src/core/jwt.ts
+a04beca2592445c7ffc462e28bbf67bea28828c59463d4c0037b986cac53b784  src/core/link.ts
+aa778cd8709dd28e005df2dace3c4b14ca0a423c703366fd6443e19d72766473  src/core/ports.ts
+a00f03867994c04308aff3f32edd3963af43e804916317bd93bed4e035fb64aa  src/core/qr.ts
+8a5bdfe3067eaf8fde04338ea2e84d50a6a48f39d3f5fc5d3b5fb49ac015bc97  src/core/wallet.ts
+ad5422a743e7ff9236b88c357d305ac665705b304dc04a6b1b0966dd2f48dd4d  src/adapters/clock/system.ts
+df27d2834bac92f7a355467c18215521e7b564c72aa0b1e452792adfd7ed5323  src/adapters/crypto/webcrypto.ts
+9d9b8cad5f6f488da2156d3a30922e0ecec37b01a9c576b472c30c8bc44eccfe  src/adapters/socket/websocket.ts
+a2ffa55599b0a68a7af59c6ede31bb53b36d92fba43bab969530c057da22f11b  src/adapters/store/local.ts
+d7571732b9867e52bc3c90eda6338683aa6125f82a0128b23778b8969eadd43c  src/adapters/store/memory.ts
+eabefc46a172c2b87ad6dff01684462d876f1a27b6852bb8678a484beee0fed9  src/adapters/wallets/eip6963.ts
+628cca55723501ac090044afdcae9ddbc9f8a49ee477cd6d3b01cea68903e969  src/index.ts
+b90490530754b5f5bf622f92d85cf117da75de6dcafa1fb995031755c56c6e80  src/widgets/index.ts
+e115aa7ae28aa26e7bb46573936ce3ed00b53f566fe94042592d627a42cf64ff  src/widgets/css.ts
+441c645fde053a24ffbd52c64d03bbbc26a84871258eb5857faeebd09a194868  src/widgets/themes/dev.css
+7cb35902d804101dd4f4aa5aff27f89b001e5bd3a29b855d7766abd3c973f8a1  src/widgets/themes/light.css
+48eb7c76fa38106e9e29c1a4e8609fa9e116dd999651c3142a0fc9c90ca930ea  tools/build.ts
+```
+
+## In the blind tree
+
+```
+c7ed8e3f38d6e30424eb15ebdd8e13cf086015170f5e7b3f8d387ef87bbd8d67  src/core/bytes.ts
+6c2f072a2f57c7f4c7bff97d1c92a803acf68f1b1807f5d5cad50e1caf159c97  src/core/cipher.ts
+4de3970d6e911ae210cee98753b4851253020d2d403463f50ce309d7b23f2ed4  src/core/emitter.ts
+945f975d7a95eb479571c1c9e565fc56871c37b52fcb61924784f793ae9851d9  src/core/envelope.ts
+bb655aaaf2603f485a76708277c498a7680880699cea5e167fd44e91053865ed  src/core/jwt.ts
+a04beca2592445c7ffc462e28bbf67bea28828c59463d4c0037b986cac53b784  src/core/link.ts
+aa778cd8709dd28e005df2dace3c4b14ca0a423c703366fd6443e19d72766473  src/core/ports.ts
+a00f03867994c04308aff3f32edd3963af43e804916317bd93bed4e035fb64aa  src/core/qr.ts
+8a5bdfe3067eaf8fde04338ea2e84d50a6a48f39d3f5fc5d3b5fb49ac015bc97  src/core/wallet.ts
+ad5422a743e7ff9236b88c357d305ac665705b304dc04a6b1b0966dd2f48dd4d  src/adapters/clock/system.ts
+df27d2834bac92f7a355467c18215521e7b564c72aa0b1e452792adfd7ed5323  src/adapters/crypto/webcrypto.ts
+9d9b8cad5f6f488da2156d3a30922e0ecec37b01a9c576b472c30c8bc44eccfe  src/adapters/socket/websocket.ts
+a2ffa55599b0a68a7af59c6ede31bb53b36d92fba43bab969530c057da22f11b  src/adapters/store/local.ts
+d7571732b9867e52bc3c90eda6338683aa6125f82a0128b23778b8969eadd43c  src/adapters/store/memory.ts
+eabefc46a172c2b87ad6dff01684462d876f1a27b6852bb8678a484beee0fed9  src/adapters/wallets/eip6963.ts
+628cca55723501ac090044afdcae9ddbc9f8a49ee477cd6d3b01cea68903e969  src/index.ts
+b90490530754b5f5bf622f92d85cf117da75de6dcafa1fb995031755c56c6e80  src/widgets/index.ts
+e115aa7ae28aa26e7bb46573936ce3ed00b53f566fe94042592d627a42cf64ff  src/widgets/css.ts
+441c645fde053a24ffbd52c64d03bbbc26a84871258eb5857faeebd09a194868  src/widgets/themes/dev.css
+7cb35902d804101dd4f4aa5aff27f89b001e5bd3a29b855d7766abd3c973f8a1  src/widgets/themes/light.css
+48eb7c76fa38106e9e29c1a4e8609fa9e116dd999651c3142a0fc9c90ca930ea  tools/build.ts
+```
