@@ -28,6 +28,13 @@ await build({
   bundle: true, minify: true, format: 'esm', target: 'es2022', legalComments: 'none', logLevel: 'warning',
   plugins: [{ name: 'qr-beside', setup(b) { b.onResolve({ filter: /core\/qr\.ts$/ }, () => ({ path: './qr.js', external: true })); } }],
 });
+// The themes, each a stylesheet a page links beside the widgets.
+await build({
+  absWorkingDir: process.cwd(),
+  entryPoints: ['src/widgets/themes/dev.css', 'src/widgets/themes/light.css'],
+  outdir: `${out}/themes`,
+  minify: true, legalComments: 'none', logLevel: 'warning',
+});
 // npm packs a licence only from the package's own directory.
 await copyFile('LICENSE', 'npm/LICENSE');
 

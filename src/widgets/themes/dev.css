@@ -1,0 +1,15 @@
+/* The dev wallet's look: dark, monospaced, amber. A theme sets the `--wc44-*` properties, and may
+   reach any one piece through `::part()`. */
+:root {
+  --wc44-font: 16px/1.45 ui-monospace, Menlo, Consolas, monospace;
+  --wc44-fg: #e7e9ec;
+  --wc44-bg: #14181d;
+  --wc44-muted: #9aa3ad;
+  --wc44-accent: #f2b84b;
+  --wc44-on-accent: #0b0d10;
+  --wc44-border: #2a2f36;
+  --wc44-radius: 6px;
+  --wc44-gap: 8px;
+  --wc44-pad: 12px;
+  --wc44-code: #fff;
+}

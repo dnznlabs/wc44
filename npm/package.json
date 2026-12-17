@@ -6,11 +6,13 @@
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/dnznlabs/wc44.git", "directory": "npm" },
   "type": "module",
-  "sideEffects": ["./lib/widgets.js"],
+  "sideEffects": ["./lib/widgets.js", "./lib/themes/*.css"],
   "exports": {
     ".": { "types": "./lib/wc44.d.ts", "default": "./lib/wc44.js" },
     "./qr": { "types": "./lib/qr.d.ts", "default": "./lib/qr.js" },
-    "./widgets": { "types": "./lib/widgets.d.ts", "default": "./lib/widgets.js" }
+    "./widgets": { "types": "./lib/widgets.d.ts", "default": "./lib/widgets.js" },
+    "./themes/dev.css": "./lib/themes/dev.css",
+    "./themes/light.css": "./lib/themes/light.css"
   },
   "files": ["lib"],
   "publishConfig": { "access": "public" }
