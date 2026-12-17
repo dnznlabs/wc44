@@ -49,6 +49,9 @@ await copyFile('LICENSE', 'npm/LICENSE');
 /* The installed compiler by its path: `npx tsc` with none installed fetches a registry package named `tsc`, which is not TypeScript. */
 execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '-p', 'tsconfig.lib.json'], { stdio: 'inherit' });
 const types = `${out}/types`;
+/* The compiler's options live in another file, so what it wrote is checked here: declarations only, or nothing is packed. */
+const extra = (await readdir(types, { recursive: true, withFileTypes: true })).filter(f => f.isFile() && !f.name.endsWith('.d.ts')).map(f => f.name);
+if (extra.length) { console.error(`the compiler wrote what the package must not: ${extra.join(', ')}`); process.exit(1); }
 for (const name of await readdir(types, { recursive: true })) {
   if (!name.endsWith('.d.ts')) continue;
   const text = await readFile(`${types}/${name}`, 'utf8');

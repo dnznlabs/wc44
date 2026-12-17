@@ -57,3 +57,13 @@ test('the build refuses to run with anything in npm/ but the package\'s own four
 test('the build reaches no compiler or package through npx', () => {
   assert.doesNotMatch(readFileSync(root + 'tools/build.ts', 'utf8'), /['"]npx['"]/);
 });
+
+test('the build refuses to pack anything the compiler writes but a declaration', () => {
+  const config = readFileSync(root + 'tsconfig.lib.json', 'utf8');
+  writeFileSync(root + 'tsconfig.lib.json', config.replace('"declaration": true', '"declaration": true, "declarationMap": true'));
+  let out = '';
+  try { execFileSync(process.execPath, ['tools/build.ts'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { out = String((e as { stderr: string }).stderr); }
+  finally { writeFileSync(root + 'tsconfig.lib.json', config); execFileSync(process.execPath, ['tools/build.ts'], { cwd: root, stdio: 'ignore' }); }
+
+  assert.match(out, /the compiler wrote what the package must not: .*\.d\.ts\.map/);
+});

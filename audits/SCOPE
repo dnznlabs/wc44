@@ -25,6 +25,7 @@ src/widgets/css.ts
 src/widgets/themes/dev.css
 src/widgets/themes/light.css
 tools/build.ts
+tsconfig.lib.json
 
 # ---- excluded, each with its reason -------------------------------------------------------------
 #
