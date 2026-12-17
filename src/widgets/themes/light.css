@@ -1,0 +1,15 @@
+/* A light theme on warm paper. Copy it to start one of your own: these eleven properties are all
+   there is, and `::part()` reaches any one piece. */
+:root {
+  --wc44-font: 16px/1.5 system-ui, sans-serif;
+  --wc44-fg: #1c1b19;
+  --wc44-bg: #fbfaf7;
+  --wc44-muted: #6b6861;
+  --wc44-accent: #0f6b4f;
+  --wc44-on-accent: #fff;
+  --wc44-border: #d9d5cc;
+  --wc44-radius: 10px;
+  --wc44-gap: 10px;
+  --wc44-pad: 14px;
+  --wc44-code: #fff;
+}

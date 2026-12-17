@@ -6,6 +6,7 @@ A WalletConnect v2 dapp client and browser-wallet front for EVM chains, with no 
 import { createWallet, createLocalStore } from '@dnzn/wc44';
 import { qr } from '@dnzn/wc44/qr';
 import '@dnzn/wc44/widgets'; // defines <wc44-connect>, <wc44-account> and <wc44-log>
+import '@dnzn/wc44/themes/dev.css'; // or light.css, or your own: a theme is a stylesheet
 ```
 
 Source, tests and the dev wallet: <https://github.com/dnznlabs/wc44>.

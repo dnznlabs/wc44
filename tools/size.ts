@@ -4,10 +4,10 @@ import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 
-const row = (name: string, text: string, note = '') => console.log(name.padEnd(10), String(text.length).padStart(7), 'minified', String(gzipSync(text, { level: 9 }).length).padStart(6), 'gzipped', note);
+const row = (name: string, text: string, note = '') => console.log(name.padEnd(14), String(text.length).padStart(7), 'minified', String(gzipSync(text, { level: 9 }).length).padStart(6), 'gzipped', note);
 const out = 'node_modules/@dnzn/wc44/lib';
 let all = '';
-for (const name of ['wc44.js', 'qr.js', 'widgets.js']) { const text = readFileSync(`${out}/${name}`, 'utf8'); all += text; row(name, text); }
+for (const name of ['wc44.js', 'qr.js', 'widgets.js', 'themes/dev.css']) { const text = readFileSync(`${out}/${name}`, 'utf8'); all += text; row(name, text); }
 row('together', all);
 
 // One SSTORE2 chunk, as the dapp fragment budgets it. Past this the library no longer fits in one contract.

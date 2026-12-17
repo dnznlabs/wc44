@@ -3,22 +3,11 @@
 // root, is styled only through `--wc44-*` properties and `::part()`, and shows what a wallet sent
 // as text, never as markup. Loading this module defines the elements; `wc44.js` alone defines none.
 import { qrSvg } from '../core/qr.ts';
+import { CSS } from './css.ts';
 import type { Wallet, WalletEvents } from '../core/wallet.ts';
 
 const css = new CSSStyleSheet();
-css.replaceSync(
-  ':host{display:block}*{box-sizing:border-box}' +
-  '[part=box]{display:grid;gap:var(--wc44-gap,8px);padding:var(--wc44-pad,12px);font:var(--wc44-font,16px/1.45 system-ui,sans-serif);color:var(--wc44-fg,#14181d);background:var(--wc44-bg,#fff);border:1px solid var(--wc44-border,#c9d0d8);border-radius:var(--wc44-radius,8px)}' +
-  '[part=label],[part=note],[part=log]{font-size:.8em;color:var(--wc44-muted,#5b6470)}' +
-  'button,a[part=link],a[part=wake]{display:flex;align-items:center;justify-content:center;gap:var(--wc44-gap,8px);width:100%;padding:var(--wc44-pad,12px);font:inherit;font-weight:600;text-decoration:none;cursor:pointer;color:var(--wc44-on-accent,#fff);background:var(--wc44-accent,#1f4fd8);border:0;border-radius:var(--wc44-radius,8px)}' +
-  '[part=copy],[part=wake],[part=disconnect]{color:var(--wc44-fg,#14181d);background:var(--wc44-bg,#fff);border:1px solid var(--wc44-border,#c9d0d8)}' +
-  ':is(button,a):focus-visible{outline:2px solid var(--wc44-fg,#14181d);outline-offset:2px}' +
-  '[part=icon]{width:1.5em;height:1.5em;border-radius:var(--wc44-radius,8px)}' +
-  '[part=code]{width:100%;max-width:300px;justify-self:center;line-height:0;background:var(--wc44-code,#fff);border-radius:var(--wc44-radius,8px);overflow:hidden}' +
-  '[part=row]{display:flex;flex-wrap:wrap;align-items:center;gap:var(--wc44-gap,8px)}' +
-  '[part=name],[part=account],[part=log]{overflow-wrap:anywhere}[part=name]{color:inherit}' +
-  '[part=log]{margin:0;white-space:pre-wrap;max-height:40vh;overflow:auto}',
-);
+css.replaceSync(CSS);
 
 type Props<K extends keyof HTMLElementTagNameMap> = Partial<HTMLElementTagNameMap[K]>;
 /* Every piece carries a `part`, which is what a theme reaches it by, and its text goes in as text. */
@@ -149,6 +138,7 @@ class Wc44Account extends Base {
 class Wc44Log extends Base {
   #lines: string[] = [];
   #written = 0;
+  #had = new WeakSet<Wallet>();
   /** Adds a line, stamped with the time. */
   write(...parts: unknown[]): void {
     this.#lines.unshift(new Date().toISOString().slice(11, 23) + '  ' + parts.join(' '));
@@ -156,6 +146,9 @@ class Wc44Log extends Base {
     this.paint();
   }
   protected override attach(w: Wallet): void {
+    /* A log given a wallet it has had before is already listening to it. */
+    if (this.#had.has(w)) return;
+    this.#had.add(w);
     /* A log handed another wallet later stops writing for this one. */
     const on = <K extends keyof WalletEvents>(name: K, f: (v: WalletEvents[K]) => void) => w.on(name, v => { if (this.wallet === w) f(v); });
     on('status', s => this.write('relay', s));

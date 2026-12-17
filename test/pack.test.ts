@@ -13,13 +13,13 @@ test('the tarball lists each module with a declaration beside it', () => {
   const files = pack.files.map(f => f.path);
 
   assert.equal(pack.name, '@dnzn/wc44');
-  for (const f of ['lib/wc44.js', 'lib/wc44.d.ts', 'lib/qr.js', 'lib/qr.d.ts', 'lib/widgets.js', 'lib/widgets.d.ts', 'lib/types/index.d.ts', 'lib/types/core/qr.d.ts', 'lib/types/widgets/index.d.ts', 'LICENSE', 'README.md', 'package.json']) assert.ok(files.includes(f), f);
+  for (const f of ['lib/wc44.js', 'lib/wc44.d.ts', 'lib/qr.js', 'lib/qr.d.ts', 'lib/widgets.js', 'lib/widgets.d.ts', 'lib/themes/dev.css', 'lib/themes/light.css', 'lib/types/index.d.ts', 'lib/types/core/qr.d.ts', 'lib/types/widgets/index.d.ts', 'LICENSE', 'README.md', 'package.json']) assert.ok(files.includes(f), f);
   assert.deepEqual(files.filter(f => !/^(lib\/|LICENSE$|README\.md$|package\.json$)/.test(f)), []);
 });
 
-test('exports names each entry point with its types, and only the widgets have a side effect', () => {
-  assert.deepEqual(manifest.exports, { '.': { types: './lib/wc44.d.ts', default: './lib/wc44.js' }, './qr': { types: './lib/qr.d.ts', default: './lib/qr.js' }, './widgets': { types: './lib/widgets.d.ts', default: './lib/widgets.js' } });
-  assert.deepEqual(manifest.sideEffects, ['./lib/widgets.js']);
+test('exports names each entry point with its types and each theme, and only the widgets and themes have a side effect', () => {
+  assert.deepEqual(manifest.exports, { '.': { types: './lib/wc44.d.ts', default: './lib/wc44.js' }, './qr': { types: './lib/qr.d.ts', default: './lib/qr.js' }, './widgets': { types: './lib/widgets.d.ts', default: './lib/widgets.js' }, './themes/dev.css': './lib/themes/dev.css', './themes/light.css': './lib/themes/light.css' });
+  assert.deepEqual(manifest.sideEffects, ['./lib/widgets.js', './lib/themes/*.css']);
 });
 
 /* `npm pack` ignores the flag and `npm publish` obeys it. The pull request that publishes removes
@@ -40,5 +40,5 @@ test('the package depends on nothing at run time', () => {
 });
 
 test('the installed copy is the build, byte for byte', () => {
-  for (const f of ['wc44.js', 'qr.js', 'widgets.js', 'wc44.d.ts', 'qr.d.ts', 'widgets.d.ts']) assert.deepEqual(readFileSync(root + 'node_modules/@dnzn/wc44/lib/' + f), readFileSync(root + 'npm/lib/' + f), f);
+  for (const f of ['wc44.js', 'qr.js', 'widgets.js', 'wc44.d.ts', 'qr.d.ts', 'widgets.d.ts', 'themes/dev.css', 'themes/light.css']) assert.deepEqual(readFileSync(root + 'node_modules/@dnzn/wc44/lib/' + f), readFileSync(root + 'npm/lib/' + f), f);
 });

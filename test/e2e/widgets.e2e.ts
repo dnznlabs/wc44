@@ -15,7 +15,8 @@ const PORT = 18560, WEB = 18561, ADDR = '0x70997970C51812dc3A010C7d01b50e0d17dc7
 const HOSTILE = '<img src=x onerror=alert(1)><b>Bold</b> & co';
 const relay = startRelay(PORT);
 const lib = (name: string) => readFile(new URL('../../node_modules/@dnzn/wc44/lib/' + name, import.meta.url));
-const files: { [path: string]: Buffer } = { '/wc44.js': await lib('wc44.js'), '/qr.js': await lib('qr.js'), '/widgets.js': await lib('widgets.js') };
+const files: { [path: string]: Buffer } = { '/wc44.js': await lib('wc44.js'), '/qr.js': await lib('qr.js'), '/widgets.js': await lib('widgets.js'), '/themes/dev.css': await lib('themes/dev.css'), '/themes/light.css': await lib('themes/light.css') };
+const THEMES = ['dev', 'light'];
 const PAGE = `<!doctype html><title>widgets</title><body><wc44-connect></wc44-connect><wc44-account></wc44-account><wc44-log></wc44-log>
 <script type="module">
 import { createLocalStore, createWallet } from '/wc44.js';
@@ -25,7 +26,9 @@ for (const e of document.querySelectorAll('wc44-connect,wc44-account,wc44-log'))
 </script>`;
 const host = createServer((req, res) => {
   const path = new URL(req.url ?? '/', 'http://localhost').pathname, file = files[path];
-  if (file) { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end(file); } else { res.writeHead(200, { 'content-type': 'text/html' }); res.end(path === '/bare' ? '<!doctype html><title>bare</title><body></body>' : PAGE); }
+  /* A theme is one stylesheet in front of the same page: `/dev` and `/light` change no markup. */
+  const theme = THEMES.find(t => path === '/' + t), themed = theme ? PAGE.replace('<body>', '<link rel="stylesheet" href="/themes/' + theme + '.css"><body>') : PAGE;
+  if (file) { res.writeHead(200, { 'content-type': path.endsWith('.css') ? 'text/css' : 'text/javascript' }); res.end(file); } else { res.writeHead(200, { 'content-type': 'text/html' }); res.end(path === '/bare' ? '<!doctype html><title>bare</title><body></body>' : themed); }
 });
 await new Promise<void>(r => host.listen(WEB, '127.0.0.1', r));
 
@@ -63,6 +66,9 @@ async function usable(page: Page, least: number): Promise<void> {
   const found = await controls(page);
   assert.ok(found.length >= least, 'controls: ' + found.length);
   for (const f of found) { assert.match(f.tag, /^(BUTTON|A)$/); assert.ok(f.name, 'a control with no name'); }
+  /* Criterion 5: a theme reaches every piece, so every piece has a part. The code's own SVG is one piece. */
+  const bare = await page.evaluate(() => [...document.querySelectorAll('wc44-connect,wc44-account,wc44-log')].flatMap(h => [...h.shadowRoot!.querySelectorAll('*')]).filter(e => !e.getAttribute('part') && !e.closest('[part=code]')).map(e => e.tagName));
+  assert.deepEqual(bare, []);
 }
 
 const url = 'http://127.0.0.1:' + WEB + '/?relay=' + encodeURIComponent('ws://127.0.0.1:' + PORT);
@@ -80,6 +86,29 @@ await page.addInitScript(addr => {
   assert.deepEqual(defined, [false, true, true, true]);
   console.log('ok  wc44.js alone defines no element, and widgets.js defines the three');
   await bare.close();
+}
+
+{ /* Criterion 5: the same page under each theme, and the connect button takes the theme's accent. */
+  const seen: string[] = [], markup: string[] = [];
+  for (const theme of ['', ...THEMES]) {
+    const themed = await ctx.newPage(); themed.on('pageerror', e => errors.push(e.message));
+    await themed.goto('http://127.0.0.1:' + WEB + '/' + theme + '?relay=' + encodeURIComponent('ws://127.0.0.1:' + PORT));
+    await themed.waitForSelector('wc44-connect [part=pair]');
+    const got = await themed.evaluate(() => {
+      const host = document.querySelector('wc44-connect')!, set = getComputedStyle(host).getPropertyValue('--wc44-accent').trim();
+      /* The variable's own text, resolved by the browser to the form a computed colour takes. */
+      const probe = document.body.appendChild(document.createElement('i')); probe.style.color = set; const accent = getComputedStyle(probe).color; probe.remove();
+      return { set, accent, button: getComputedStyle(host.shadowRoot!.querySelector('[part=pair]')!).backgroundColor, markup: document.body.innerHTML };
+    });
+    if (theme) {
+      const source = /--wc44-accent:\s*([^;]+);/.exec(await readFile(new URL('../../src/widgets/themes/' + theme + '.css', import.meta.url), 'utf8'))![1]!;
+      assert.equal(got.set, source, theme); assert.equal(got.button, got.accent, theme);
+    } else assert.equal(got.set, '');
+    seen.push(got.button); markup.push(got.markup);
+    await themed.close();
+  }
+  assert.equal(new Set(seen).size, 3); assert.equal(new Set(markup).size, 1);
+  console.log('ok  under no theme, dev and light the same page gives the connect button three accents:', seen.join(' | '));
 }
 
 await page.goto(url);
