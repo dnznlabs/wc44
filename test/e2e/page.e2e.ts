@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { SignClient } from '@walletconnect/sign-client';
 import { spawn } from 'node:child_process';
-import { chromium } from 'playwright-core';
+import { chromium, type Page } from 'playwright-core';
 import jsQR from 'jsqr';
 import { PNG } from 'pngjs';
 import { startRelay } from '../relay.ts';
@@ -27,32 +27,36 @@ const browser = await chromium.launch({ ...(exe ? { executablePath: exe } : {}),
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 const page = await ctx.newPage(); const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
 const url = PAGE + '?relay=' + encodeURIComponent('ws://127.0.0.1:' + PORT);
+const logged = (p: Page, what: string) => p.waitForFunction(w => document.querySelector('wc44-log')!.shadowRoot!.textContent!.includes(w), what);
+const logText = (p: Page) => p.evaluate(() => document.querySelector('wc44-log')!.shadowRoot!.textContent!);
 await page.goto(url);
-await page.fill('#pid', 'test'); await page.click('#connect');
-await page.waitForSelector('#links a');
-const names = await page.$$eval('#links a', a => a.map(x => x.textContent));
-const uri = (await page.$eval('#links a:last-child', a => a.getAttribute('href')))!;
+await page.fill('#pid', 'test'); await page.click('wc44-connect [part=pair]');
+await page.waitForSelector('wc44-connect [part=link]');
+const names = await page.$$eval('wc44-connect [part=link]', a => a.map(x => x.textContent));
+const uri = (await page.$$eval('wc44-connect [part=link]', a => a.map(x => x.getAttribute('href')!))).at(-1)!;
 assert.match(uri, /^wc:/); console.log('ok  the page offers', names.join(', '));
 { /* The code on the page, read back from a screenshot by an independent decoder. */
-  const png = PNG.sync.read(await (await page.$('#code'))!.screenshot());
+  const png = PNG.sync.read(await (await page.$('wc44-connect [part=code]'))!.screenshot());
   const got = jsQR(new Uint8ClampedArray(png.data), png.width, png.height);
   assert.equal(got && got.data, uri); console.log('ok  the code on the page reads back as the pairing link'); }
 await wallet.pair({ uri });
-await page.waitForSelector('#live:not([hidden])');
-assert.equal(await page.textContent('#acct'), ADDR); assert.equal(await page.textContent('#chn'), '11155111'); assert.equal(await page.textContent('#wname'), 'Test Wallet · by relay');
-assert.equal(await page.getAttribute('#wake', 'href'), 'testwallet://');
+await page.waitForSelector('wc44-account [part=name]');
+assert.equal(await page.textContent('wc44-account [part=account]'), ADDR); assert.equal(await page.textContent('wc44-account [part=chain]'), '11155111');
+/* Was one string, 'Test Wallet · by relay'; the element shows the name and the way in two pieces. */
+assert.equal(await page.textContent('wc44-account [part=name]'), 'Test Wallet'); assert.equal(await page.textContent('wc44-account [part=via]'), 'by relay');
+assert.equal(await page.getAttribute('wc44-account [part=wake]', 'href'), 'testwallet://');
 console.log('ok  the page shows the wallet, account and chain after approval');
 await page.click('#send');
-await page.waitForFunction(() => document.getElementById('log')!.textContent!.includes('eth_sendTransaction →'));
-assert.ok((await page.textContent('#log'))!.includes('cdcdcd'));
+await logged(page, 'eth_sendTransaction →');
+assert.ok((await logText(page)).includes('cdcdcd'));
 console.log('ok  a transaction request from the page is answered');
 await page.reload();
-await page.waitForSelector('#live:not([hidden])');
-assert.equal(await page.textContent('#acct'), ADDR);
+await page.waitForSelector('wc44-account [part=name]');
+assert.equal(await page.textContent('wc44-account [part=account]'), ADDR);
 await page.click('#sign');
-await page.waitForFunction(() => document.getElementById('log')!.textContent!.includes('personal_sign →'));
+await logged(page, 'personal_sign →');
 console.log('ok  after a reload the page resumes the session and can ask again');
-await page.click('#bye'); await page.waitForSelector('#setup:not([hidden])');
+await page.click('wc44-account [part=disconnect]'); await page.waitForSelector('#setup:not([hidden])'); await page.waitForSelector('wc44-connect [part=pair]');
 console.log('ok  disconnect returns the page to its start');
 
 /* A wallet in the browser: the page finds it by its announcement and uses it with no relay. */
@@ -64,12 +68,22 @@ await page2.addInitScript(addr => {
   window.addEventListener('eip6963:requestProvider', announce); setTimeout(announce, 30);
 }, ADDR);
 await page2.goto(url);
-await page2.click('#inj button');
-await page2.waitForSelector('#live:not([hidden])');
-assert.equal(await page2.textContent('#wname'), 'Fake Extension · in this browser'); assert.equal(await page2.textContent('#chn'), '11155111');
-await page2.click('#sign'); await page2.waitForFunction(() => document.getElementById('log')!.textContent!.includes('personal_sign → "0xfeed"'));
-await page2.reload(); await page2.waitForSelector('#live:not([hidden])');
+await page2.click('wc44-connect [part=wallet]');
+await page2.waitForSelector('wc44-account [part=name]');
+assert.equal(await page2.textContent('wc44-account [part=name]'), 'Fake Extension'); assert.equal(await page2.textContent('wc44-account [part=via]'), 'in this browser'); assert.equal(await page2.textContent('wc44-account [part=chain]'), '11155111');
+await page2.click('#sign'); await logged(page2, 'personal_sign → "0xfeed"');
+await page2.reload(); await page2.waitForSelector('wc44-account [part=name]');
 assert.deepEqual(await page2.evaluate(() => (window as unknown as { __p: { calls: string[] } }).__p.calls), ['eth_accounts', 'eth_chainId']);
 console.log('ok  a wallet in the browser connects, signs, and is resumed after a reload without a prompt');
+
+{ /* The log is a piece a page may leave out: with it off there is no such element, and the rest works. */
+  const page3 = await ctx.newPage(); page3.on('pageerror', e => errors.push(e.message));
+  await page3.goto(url + '&log=off');
+  await page3.waitForSelector('wc44-connect [part=pair]');
+  assert.equal(await page3.evaluate(() => document.querySelectorAll('wc44-log').length), 0);
+  await page3.fill('#pid', 'test'); await page3.click('wc44-connect [part=pair]');
+  await page3.waitForSelector('wc44-connect [part=link]');
+  console.log('ok  with the log off the page has no log element and still starts a pairing');
+}
 assert.deepEqual(errors, []);
 await browser.close(); await relay.close(); host.kill(); process.exit(0);
