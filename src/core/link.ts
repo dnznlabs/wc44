@@ -241,14 +241,15 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     } else if (m.method === 'wc_sessionUpdate') {
       /* An update naming no valid account is ignored, unanswered: applying it would leave a session with nobody in it. */
       const n = namespaces(q.namespaces); if (!n.eip155!.accounts!.length) return;
-      s.namespaces = n; save(); await reply(); emit('accounts', accountsOf(s));
+      /* The newest valid list wins, whichever message carried it: an older `accountsChanged` no longer shadows this. */
+      s.namespaces = n; delete s.accounts; save(); await reply(); emit('accounts', accountsOf(s));
     }
     else if (m.method === 'wc_sessionExtend') { const e = expiry(q.expiry); if (e) s.expiry = e; save(); await reply(); }
     else if (m.method === 'wc_sessionPing') await reply();
     else if (m.method === 'wc_sessionEvent') {
       const ev = q.event || {}, chain = Number(ev.data);
       if (ev.name === 'chainChanged' && Number.isSafeInteger(chain) && chain > 0) { s.chain = chain; save(); emit('chain', chain); }
-      if (ev.name === 'accountsChanged') { s.accounts = (Array.isArray(ev.data) ? ev.data : []).map((a: unknown) => String(a).split(':').pop()!).filter((a: string) => ACCOUNT.test(a)); save(); emit('accounts', accountsOf(s)); }
+      if (ev.name === 'accountsChanged') { const a = (Array.isArray(ev.data) ? ev.data : []).map((a: unknown) => String(a).split(':').pop()!).filter((a: string) => ACCOUNT.test(a)); if (a.length) { s.accounts = a; save(); emit('accounts', a); } }
       await reply();
     } else if (m.method === 'wc_sessionDelete') { await reply().catch(() => {}); drop(); }
   }
