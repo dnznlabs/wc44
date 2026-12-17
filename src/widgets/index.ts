@@ -130,7 +130,8 @@ class Wc44Connect extends Base {
       this.paint();
       /* The button that had the focus is gone; the next control that helps takes it. */
       const copy = asked && this.root.querySelector<HTMLElement>('[part=copy]'); if (copy) copy.focus({ preventScroll: true });
-      approval.then(this.paint, e => { this.paint(); this.fail(e); });
+      /* A pairing that ends because a browser wallet was connected instead is not a failure. */
+      approval.then(this.paint, e => { this.paint(); if (!w.session()) this.fail(e); });
     }, e => { this.paint(); this.fail(e); });
   }
 }

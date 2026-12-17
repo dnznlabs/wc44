@@ -376,7 +376,7 @@ test('a pairing left for a browser wallet is withdrawn, and settling it later ch
   for (const name of ['session', 'accounts', 'chain', 'status', 'error', 'disconnect'] as const) wallet.on(name, () => seen.push(name));
 
   await (await wallet.connect('example.fake')).approval;
-  handWallet(relay, uri!, () => ({ result: '0xbad' }));
+  handWallet(relay, uri!, () => ({ result: '0xbad' }), { accounts: ['eip155:11155111:' + ADDR] });
   for (let i = 0; i < 20; i++) await tick();
 
   assert.equal(wallet.pairing(), null);
@@ -390,7 +390,7 @@ test('a relay session is ended when a browser wallet is connected in its place',
   const { p } = provider();
   const { wallet, relay } = setup([ext(p)]);
   const { uri, approval } = await wallet.connect();
-  const w = handWallet(relay, uri!, () => ({ result: '0xbad' }));
+  const w = handWallet(relay, uri!, () => ({ result: '0xbad' }), { accounts: ['eip155:11155111:' + ADDR] });
   await approval;
 
   await (await wallet.connect('example.fake')).approval;
@@ -400,6 +400,7 @@ test('a relay session is ended when a browser wallet is connected in its place',
   for (let i = 0; i < 20; i++) await tick();
 
   assert.deepEqual(seen, []);
+  assert.equal(relay.published.filter(m => m.tag === 1112).length, 1);
   assert.equal(wallet.via(), 'example.fake');
   assert.deepEqual(wallet.session()!.accounts, [ADDR]);
   assert.equal(await wallet.request({ method: 'personal_sign' }), '0xfeed');
@@ -456,7 +457,11 @@ test('what a browser wallet calls an account is kept only if it is an address, a
   const seen: unknown[] = [];
   wallet.on('accounts', a => seen.push(a)); wallet.on('disconnect', () => seen.push('gone'));
 
-  handlers['accountsChanged']!([OTHER, {}]); handlers['accountsChanged']!(null);
+  handlers['accountsChanged']!([OTHER, {}]); handlers['accountsChanged']!(null); handlers['accountsChanged']!([{}]);
+  const still = wallet.session();
+  handlers['accountsChanged']!([]);
+
+  assert.deepEqual(still && still.accounts, [OTHER]);
 
   assert.deepEqual(first, [ADDR]);
   assert.deepEqual(seen, [[OTHER], 'gone']);
