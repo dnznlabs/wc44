@@ -45,7 +45,7 @@ Tried 2026-12-15 on an iPhone and the Android emulator ([#18](https://github.com
 | `src/widgets/` | The custom elements `<wc44-connect>`, `<wc44-account>` and `<wc44-log>`, themed through `--wc44-*` properties and `::part()`, with two themes in `themes/`. Packed as `@dnzn/wc44/widgets` and `@dnzn/wc44/themes/dev.css`, `light.css` |
 | `src/adapters/` | What stands behind each port: WebSocket, WebCrypto, `localStorage`, EIP-6963 discovery, and the in-memory ones the tests run on |
 | `npm/` | The npm package `@dnzn/wc44`: its manifest and README, with `lib/` built into it. Not published |
-| `demo/index.html` | The dev wallet: connect, sign, send, and a log of everything that passes |
+| `demo/index.html` | The dev wallet: the widgets under the `dev` theme, with signing and sending as its own page code |
 
 ## Development
 

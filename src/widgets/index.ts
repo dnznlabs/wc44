@@ -31,7 +31,8 @@ function hub(w: Wallet): Hub {
     w.on('status', s => { made.status = s; all(); });
     for (const name of ['session', 'accounts', 'chain', 'disconnect', 'wallets'] as const) w.on(name, all);
     w.capabilities().then(c => { made.relay = c.relay; all(); }, all);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) resume(); });
+    /* A wallet no element shows any more is left alone: the page may have closed it. */
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && made.subs.size) resume(); });
     resume();
   }
   return h;
@@ -50,7 +51,9 @@ abstract class Base extends HTMLElement {
   set wallet(w: Wallet | null) {
     /* A framework may set the same object on every render, and a listener once added stays. */
     if (w === this.#wallet) return;
-    this.#wallet = w;
+    /* The wallet it had is let go of, and what is drawn for it is redrawn: its buttons call the old one. */
+    if (this.#wallet) hub(this.#wallet).subs.delete(this.paint);
+    this.#wallet = w; this.#key = '!';
     if (w) { hub(w).subs.add(this.paint); this.attach(w); }
     this.paint();
   }

@@ -4,24 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wc44 · dev wallet</title>
+<link rel="stylesheet" href="themes/dev.css">
 <style>
+  /* The page's own pieces take the theme's properties, so the dev wallet is one theme throughout. */
   :root { color-scheme: dark; }
-  body { margin: 0; padding: 16px; background: #0b0d10; color: #e7e9ec; font: 16px/1.45 ui-monospace, Menlo, Consolas, monospace; max-width: 560px; margin-inline: auto; }
-  h1 { font-size: 18px; margin: 0 0 12px; }
-  section { border: 1px solid #2a2f36; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
-  label { display: block; font-size: 13px; color: #9aa3ad; margin-bottom: 4px; }
-  input, select { width: 100%; box-sizing: border-box; padding: 10px; font: inherit; background: #14181d; color: inherit; border: 1px solid #2a2f36; border-radius: 6px; margin-bottom: 8px; }
-  button, a.btn { display: block; width: 100%; box-sizing: border-box; padding: 12px; margin-top: 8px; font: inherit; font-weight: 600; text-align: center; text-decoration: none; color: #0b0d10; background: #f2b84b; border: 0; border-radius: 6px; }
-  button.quiet, a.quiet { background: #14181d; color: #e7e9ec; border: 1px solid #2a2f36; }
-  button, a.btn { cursor: pointer; transition: filter .08s, transform .08s; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-  button:hover, a.btn:hover { filter: brightness(1.12); }
-  button:active, a.btn:active { filter: brightness(.82); transform: translateY(1px) scale(.985); }
-  button:focus-visible, a.btn:focus-visible { outline: 2px solid #e7e9ec; outline-offset: 2px; }
-  button:disabled { opacity: .45; cursor: default; filter: none; transform: none; }
-  dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font-size: 13px; }
-  dt { color: #9aa3ad; } dd { margin: 0; overflow-wrap: anywhere; }
-  #code { background: #fff; border-radius: 6px; max-width: 300px; margin: 0 auto 8px; line-height: 0; }
-  #log { font-size: 12px; color: #9aa3ad; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; margin: 0; }
+  body { margin: 0; padding: 16px; background: #0b0d10; color: var(--wc44-fg); font: var(--wc44-font); max-width: 560px; margin-inline: auto; display: grid; gap: 12px; }
+  h1 { font-size: 18px; margin: 0; }
+  section { display: grid; gap: var(--wc44-gap); padding: var(--wc44-pad); background: var(--wc44-bg); border: 1px solid var(--wc44-border); border-radius: var(--wc44-radius); }
+  label { font-size: .8em; color: var(--wc44-muted); }
+  input, select { width: 100%; box-sizing: border-box; padding: 10px; font: inherit; background: #0b0d10; color: inherit; border: 1px solid var(--wc44-border); border-radius: var(--wc44-radius); }
+  button { width: 100%; padding: var(--wc44-pad); font: inherit; font-weight: 600; color: var(--wc44-on-accent); background: var(--wc44-accent); border: 0; border-radius: var(--wc44-radius); cursor: pointer; }
+  button:hover { filter: brightness(1.1); } button:active { filter: brightness(.85); }
+  button:focus-visible { outline: 2px solid var(--wc44-fg); outline-offset: 2px; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -33,111 +27,63 @@
   <input id="pid" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="32 hex characters">
   <label for="chain">Chain to ask for</label>
   <select id="chain"><option value="11155111">Sepolia (11155111)</option><option value="1">Ethereum (1)</option><option value="8453">Base (8453)</option></select>
-  <button id="connect">Connect a wallet</button>
 </section>
 
-<section id="here" hidden>
-  <label>Wallets in this browser</label>
-  <div id="inj"></div>
-</section>
+<wc44-connect></wc44-connect>
+<wc44-account></wc44-account>
 
-<section id="pick" hidden>
-  <label>Scan with a phone wallet</label>
-  <div id="code"></div>
-  <label>Or, on this phone, open the pairing in</label>
-  <div id="links"></div>
-  <button id="copy" class="quiet">Copy the pairing link</button>
-</section>
-
-<section id="live" hidden>
-  <dl>
-    <dt>wallet</dt><dd id="wname"></dd>
-    <dt>account</dt><dd id="acct"></dd>
-    <dt>chain</dt><dd id="chn"></dd>
-    <dt>relay</dt><dd id="stat">offline</dd>
-  </dl>
+<!-- Signing and sending are the page's own: what a dapp asks a wallet for is the dapp's business. -->
+<section id="act" hidden>
   <button id="sign">Sign a message</button>
   <button id="send">Send 0 ETH to myself</button>
-  <a id="wake" class="btn quiet" hidden>Open the wallet to approve</a>
-  <button id="bye" class="quiet">Disconnect</button>
 </section>
 
-<section><pre id="log"></pre></section>
+<wc44-log></wc44-log>
 
 <script type="module">
 import { createWallet } from './wc44.js';
-import { qrSvg } from './qr.js';
+import './widgets.js';
 
-const $ = id => document.getElementById(id);
-const log = (...a) => { $('log').textContent = new Date().toISOString().slice(11, 23) + '  ' + a.join(' ') + '\n' + $('log').textContent; };
+const $ = id => document.getElementById(id), query = new URLSearchParams(location.search);
+/* `?log=off` is the dev wallet with no log: the element is a piece a page may leave out. */
+if (query.get('log') === 'off') document.querySelector('wc44-log').remove();
+const logEl = document.querySelector('wc44-log'), log = (...a) => { if (logEl) logEl.write(...a); };
 const KEY = 'wc44', PID = 'wc44-pid', CHAIN = 'wc44-chain';
-$('pid').value = localStorage.getItem(PID) || new URLSearchParams(location.search).get('projectId') || '';
-/* The dev host's default, from WC44_REOWN_PROJECT_ID; a host without the path leaves the field empty. */
-if (!$('pid').value) fetch('project-id').then(r => r.ok ? r.text() : '').then(t => { if (!$('pid').value && /^[0-9a-f]{32}$/.test(t)) $('pid').value = t; }, () => {});
+$('pid').value = localStorage.getItem(PID) || query.get('projectId') || '';
 $('chain').value = localStorage.getItem(CHAIN) || '11155111';
 
-let link = null;
-function make() {
-  const projectId = $('pid').value.trim(); localStorage.setItem(PID, projectId); localStorage.setItem(CHAIN, $('chain').value);
-  if (link) link.close();
-  link = createWallet({
-    projectId, relayUrl: new URLSearchParams(location.search).get('relay') || undefined, chains: [Number($('chain').value)],
+let wallet = null, made = 0;
+const paint = () => { const s = wallet && wallet.session(); $('setup').hidden = !!s; $('act').hidden = !s; };
+/* A wallet is made for one project ID and chain, so a change to either makes another and hands it
+   to the elements. It is resumed before they get it: a wallet in the browser is then asked once. */
+async function make() {
+  const mine = ++made, projectId = $('pid').value.trim();
+  localStorage.setItem(PID, projectId); localStorage.setItem(CHAIN, $('chain').value);
+  if (wallet) wallet.close();
+  const w = wallet = createWallet({
+    projectId, relayUrl: query.get('relay') || undefined, chains: [Number($('chain').value)],
     metadata: { name: 'wc44 dev wallet', description: 'A test page for a small WalletConnect client', url: location.origin, icons: [] },
     store: { get: () => localStorage.getItem(KEY), set: v => localStorage.setItem(KEY, v) },
   });
-  link.on('status', s => { $('stat').textContent = s; });
-  link.on('wallets', paintWallets); paintWallets();
-  link.on('session', s => { log('session', JSON.stringify(s)); paint(); });
-  link.on('accounts', a => { log('accounts', a.join(',')); paint(); });
-  link.on('chain', c => { log('chain', c); paint(); });
-  link.on('disconnect', () => { log('disconnected by the wallet or here'); paint(); });
-  link.on('error', e => log('error', e.message));
-  /* An answer that arrived after this page was reloaded under the wallet app. */
-  link.on('result', r => log('result after reload', r.method, r.error ? 'refused: ' + r.error.message : JSON.stringify(r.result)));
-  return link;
+  for (const name of ['session', 'disconnect']) w.on(name, () => { if (w === wallet) paint(); });
+  await w.resume().catch(e => log('resume failed:', e.message));
+  if (mine !== made) return;
+  for (const e of document.querySelectorAll('wc44-connect,wc44-account,wc44-log')) e.wallet = w;
+  paint();
 }
-function paintWallets() {
-  const ws = link ? link.wallets() : [];
-  $('here').hidden = !ws.length || !!(link && link.session());
-  $('inj').replaceChildren(...ws.map(w => { const b = Object.assign(document.createElement('button'), { textContent: w.name }); b.dataset.id = w.id;
-    b.onclick = async () => { try { const { approval } = await link.connect(w.id); await approval; log('connected in the browser:', w.name); } catch (e) { log('browser wallet failed:', e.message); } paint(); };
-    return b; }));
-}
-function paint() {
-  const s = link && link.session();
-  $('live').hidden = !s; $('setup').hidden = !!s; if (s) { $('pick').hidden = true; $('here').hidden = true; } else paintWallets();
-  if (!s) return;
-  $('wname').textContent = (s.wallet.name || '?') + (link.via() === 'relay' ? ' · by relay' : ' · in this browser'); $('acct').textContent = s.accounts[0] || '?'; $('chn').textContent = s.chain;
-  const w = link.wake(); $('wake').hidden = !w; if (w) $('wake').href = w;
-}
+$('pid').oninput = make; $('chain').onchange = make;
+/* The dev host's default, from WC44_REOWN_PROJECT_ID; a host without the path leaves the field empty. */
+if (!$('pid').value) fetch('project-id').then(r => r.ok ? r.text() : '').then(t => { if (!$('pid').value && /^[0-9a-f]{32}$/.test(t)) { $('pid').value = t; make(); } }, () => {});
 
-$('connect').onclick = async () => {
-  if (!$('pid').value.trim()) return log('a project ID is needed: dashboard.reown.com');
-  $('connect').disabled = true;
-  try {
-    const { uri, approval } = await make().connect();
-    log('pairing published');
-    /* The code is this module's own SVG text, built from the pairing link and nothing else. */
-    $('code').innerHTML = qrSvg(uri);
-    $('links').replaceChildren(...link.links(uri).map(l => Object.assign(document.createElement('a'), { className: 'btn', href: l.href, textContent: l.name })));
-    $('copy').onclick = () => navigator.clipboard.writeText(uri).then(() => log('copied'));
-    $('pick').hidden = false;
-    approval.then(() => log('approved'), e => { log('not approved:', e.message); $('pick').hidden = true; });
-  } catch (e) { log('connect failed:', e.message); }
-  $('connect').disabled = false;
-};
 async function ask(method, params) {
   log('asking', method);
-  try { const p = link.request({ method, params }); log('request id', p.id); log(method, '→', JSON.stringify(await p)); }
+  try { const p = wallet.request({ method, params }); log('request id', p.id); log(method, '→', JSON.stringify(await p)); }
   catch (e) { log(method, 'failed:', e.message, e.code || ''); }
 }
-$('sign').onclick = () => { const a = link.session().accounts[0]; ask('personal_sign', ['0x' + Array.from(new TextEncoder().encode('wc44 · dev wallet ' + new Date().toISOString()), b => b.toString(16).padStart(2, '0')).join(''), a]); };
-$('send').onclick = () => { const a = link.session().accounts[0]; ask('eth_sendTransaction', [{ from: a, to: a, value: '0x0', data: '0x' }]); };
-$('bye').onclick = async () => { await link.disconnect(); paint(); };
+$('sign').onclick = () => { const a = wallet.session().accounts[0]; ask('personal_sign', ['0x' + Array.from(new TextEncoder().encode('wc44 · dev wallet ' + new Date().toISOString()), b => b.toString(16).padStart(2, '0')).join(''), a]); };
+$('send').onclick = () => { const a = wallet.session().accounts[0]; ask('eth_sendTransaction', [{ from: a, to: a, value: '0x0', data: '0x' }]); };
 
-const wakeUp = () => { if (link) link.resume().then(paint, e => log('resume failed:', e.message)); };
-document.addEventListener('visibilitychange', () => { log(document.hidden ? 'hidden' : 'visible'); if (!document.hidden) wakeUp(); });
-make(); wakeUp(); log('loaded');
+make(); log('loaded');
 </script>
 </body>
 </html>
