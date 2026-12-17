@@ -54,7 +54,8 @@ export interface LinkEvents {
 export interface LinkOptions {
   projectId: string;
   metadata: Metadata;
-  /** The first is the default. */
+  /** The first is the default. A relay session stays on these: a wallet that moves to another chain
+      is not followed there, and a request for one names it in `chain`. */
   chains: number[];
   relayUrl?: string | undefined;
   methods?: string[] | undefined;
@@ -150,6 +151,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   let approval: { resolve(s: Session): void; reject(e: Error): void } | null = null;
 
   const keys = () => { const k: { [topic: string]: string } = {}; if (st.pending) k[st.pending.topic] = st.pending.key; if (st.session) k[st.session.topic] = st.session.key; return k; };
+  const asked = (chain: number) => o.chains.includes(chain);
   const payloadId = () => clock.now() * 1000 + (seq++ % 1000);
   const secs = () => Math.floor(clock.now() / 1000);
   const pairing = () => { const p = st.pending; return p && p.sent && p.expiry > secs() ? 'wc:' + p.topic + '@2?expiryTimestamp=' + p.expiry + '&relay-protocol=irn&symKey=' + p.key : null; };
@@ -246,7 +248,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     const s = st.session, q = m.params || {}, reply = () => publish(topic, { id: m.id, jsonrpc: '2.0', result: true }, spec[0], spec[1]);
     if (m.method === 'wc_sessionSettle') {
       Object.assign(s, { settled: true, expiry: expiry(q.expiry), namespaces: namespaces(q.namespaces), peer: metadata(q.controller && q.controller.metadata) });
-      s.chain = s.chain || chainsOf(s)[0] || o.chains[0]!;
+      s.chain = s.chain || chainsOf(s).find(asked) || o.chains[0]!;
       st.pending = null; save(); await reply(); settle(view());
     } else if (m.method === 'wc_sessionUpdate') {
       /* An update naming no valid account is ignored, unanswered: applying it would leave a session with nobody in it. */
@@ -258,7 +260,9 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     else if (m.method === 'wc_sessionPing') await reply();
     else if (m.method === 'wc_sessionEvent') {
       const ev = q.event || {}, chain = Number(ev.data);
-      if (ev.name === 'chainChanged' && Number.isSafeInteger(chain) && chain > 0) { s.chain = chain; save(); emit('chain', chain); }
+      /* MetaMask adds the network it is on to every session and announces it at once, asked for or
+         not. Following it would send a testnet page's transactions to mainnet. */
+      if (ev.name === 'chainChanged' && asked(chain)) { s.chain = chain; save(); emit('chain', chain); }
       if (ev.name === 'accountsChanged') { const a = (Array.isArray(ev.data) ? ev.data : []).map((a: unknown) => String(a).split(':').pop()!).filter((a: string) => ACCOUNT.test(a)); if (a.length) { s.accounts = a; save(); emit('accounts', a); } }
       await reply();
     } else if (m.method === 'wc_sessionDelete') { await reply().catch(() => {}); drop(); }
