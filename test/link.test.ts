@@ -328,6 +328,20 @@ test('an accounts event that names no valid address changes nothing', async () =
   assert.deepEqual(events, []);
 });
 
+test('a wallet on a chain the page never asked for does not move the session off the one it did', async () => {
+  const relay = createMemoryRelay(), link = composeWalletLink({ ...OPTS, chains: [11155111] }, { store: createMemoryStore(), transport: relay.transport, clock: createSystemClock(), ...CRYPTO });
+  const { uri, approval } = await link.connect();
+  const w = wallet(relay, uri, () => ({ result: '0xfeed' }), { accounts: ['eip155:1:' + ADDR, 'eip155:11155111:' + ADDR] });
+  const session = await approval, chains: number[] = []; link.on('chain', c => chains.push(c));
+
+  w.send({ id: 400, jsonrpc: '2.0', method: 'wc_sessionEvent', params: { event: { name: 'chainChanged', data: '0x1' }, chainId: 'eip155:1' } }, 1110);
+  await until(() => relay.published.some(p => p.tag === 1111));
+  await link.request({ method: 'eth_sendTransaction', params: [{}] });
+
+  assert.equal(session.chain, 11155111); assert.deepEqual(chains, []); assert.equal(link.session()!.chain, 11155111);
+  assert.deepEqual(w.seen, [{ method: 'eth_sendTransaction', chainId: 'eip155:11155111' }]);
+});
+
 test('a chain event that is not a positive whole number changes nothing', async () => {
   const { link, relay } = setup();
   const { uri, approval } = await link.connect();
