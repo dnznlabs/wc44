@@ -47,7 +47,7 @@ function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[],
      name a chain, so off the page's chains it is asked to come back, and until it does only
      `wallet_` methods pass (#51). A refusal is the wallet's answer: the page may ask again. */
   const move = (chain: number) => provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x' + chain.toString(16) }] });
-  const on = (c: unknown) => { const chain = Number(c); if (!s || s.chain === chain) return; s.chain = chain; s.chains = [chain]; emit('chain', chain); if (!chains.includes(chain)) move(chains[0]!).catch(() => {}); };
+  const on = (c: unknown) => { const chain = Number(c); if (!s || s.chain === chain || !(chain > 0)) return; s.chain = chain; s.chains = [chain]; emit('chain', chain); if (!chains.includes(chain)) move(chains[0]!).catch(() => {}); };
   async function open(silent: boolean): Promise<Session | null> {
     const accounts = await provider.request({ method: silent ? 'eth_accounts' : 'eth_requestAccounts' }) as string[] | null;
     if (!accounts || !accounts.length) { s = null; return null; }

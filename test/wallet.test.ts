@@ -313,20 +313,29 @@ test('a browser wallet off the page\'s chains is asked to switch, and refused a 
   assert.equal(await wallet.request({ method: 'personal_sign' }), '0xfeed');
 });
 
-test('a browser wallet that leaves the page\'s chains is asked back, and one resumed off them is not prompted', async () => {
+test('a browser wallet that leaves the page\'s chains is asked back', async () => {
   const { p, switches, fire } = roaming(11155111, false);
-  const first = setup([ext(p)]);
+  const { wallet } = setup([ext(p)]);
+  await (await wallet.connect('example.fake')).approval;
+
+  fire('chainChanged', '0x1'); fire('chainChanged', '0x1'); fire('chainChanged', 'mainnet');
+
+  assert.deepEqual(switches(), ['0xaa36a7']);
+  assert.equal(wallet.session()!.chain, 1);
+});
+
+test('a browser wallet resumed off the page\'s chains is not prompted, and is still refused a request', async () => {
+  const there = roaming(11155111);
+  const first = setup([ext(there.p)]);
   await (await first.wallet.connect('example.fake')).approval;
+  const away = roaming(1, false);
+  const again = composeWallet(OPTS, { ...first.ports, wallets: createMemoryWallets([ext(away.p)]) });
 
-  fire('chainChanged', '0x1');
-  const asked = switches().length;
-  const again = composeWallet(OPTS, first.ports);
-  fire('chainChanged', '0x1');
-  await again.resume();
+  const session = await again.resume();
 
-  assert.equal(asked, 1);
-  assert.equal(first.wallet.session()!.chain, 1);
-  assert.equal(switches().length, 1);
+  assert.equal(session!.chain, 1);
+  assert.deepEqual(away.switches(), []);
+  await assert.rejects(again.request({ method: 'personal_sign' }), /on chain 1, which this page did not ask for/);
 });
 
 test('switch asks a browser wallet for one of the page\'s chains and follows it there with no event', async () => {
