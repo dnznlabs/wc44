@@ -500,3 +500,31 @@ test('a pairing, a request and a disconnect open no socket: WebSocket is a stub 
     assert.throws(() => new WebSocket('ws://127.0.0.1:1'), /a socket was opened/);
   } finally { globalThis.WebSocket = real; }
 });
+
+test('switch moves the session among the approved chains without asking the wallet, and requests follow', async () => {
+  const { link, relay } = setup();
+  const { uri, approval } = await link.connect();
+  const w = wallet(relay, uri, () => ({ result: '0xfeed' }), { accounts: ['eip155:8453:' + ADDR, 'eip155:1:' + ADDR, 'eip155:10:' + ADDR] });
+  await approval;
+  const seen: number[] = [];
+  link.on('chain', c => seen.push(c));
+
+  await link.switch(1);
+  await link.request({ method: 'personal_sign', params: ['0x00', ADDR] });
+  await assert.rejects(link.switch(10), /has not approved chain 10/);
+
+  assert.deepEqual(seen, [1]);
+  assert.equal(link.session()!.chain, 1);
+  assert.deepEqual(w.seen, [{ method: 'personal_sign', chainId: 'eip155:1' }]);
+});
+
+test('switch refuses a chain the wallet left out of its approval', async () => {
+  const { link, relay } = setup();
+  const { uri, approval } = await link.connect();
+  wallet(relay, uri, () => null, { accounts: ['eip155:8453:' + ADDR] });
+  await approval;
+
+  await assert.rejects(link.switch(1), /has not approved chain 1/);
+
+  assert.equal(link.session()!.chain, 8453);
+});

@@ -283,3 +283,84 @@ test('a wallet in the browser that never answers the withdrawal does not hold up
 
   assert.equal(wallet.session(), null); assert.equal(wallet.via(), null); assert.equal(gone, 1);
 });
+
+/** A browser wallet on `chain` that does as it is asked: `obeys` false refuses a switch. */
+function roaming(chain: number, obeys = true) {
+  const asked: { method: string; params?: unknown }[] = [], handlers: { [event: string]: (v: unknown) => void } = {};
+  const p: Provider = {
+    request: async ({ method, params }) => {
+      asked.push({ method, params });
+      if (method === 'eth_chainId') return '0x' + chain.toString(16);
+      if (method === 'wallet_switchEthereumChain') { if (!obeys) throw Object.assign(new Error('User rejected.'), { code: 4001 }); chain = Number((params as [{ chainId: string }])[0].chainId); return null; }
+      return method === 'personal_sign' ? '0xfeed' : [ADDR];
+    },
+    on(event, f) { handlers[event] = f; },
+  };
+  return { p, asked, switches: () => asked.filter(q => q.method === 'wallet_switchEthereumChain').map(q => (q.params as [{ chainId: string }])[0].chainId), fire: (event: string, v: unknown) => handlers[event]!(v) };
+}
+const two = (found: BrowserWallet[]) => { const s = setup(found); return composeWallet({ ...OPTS, chains: [11155111, 8453] }, s.ports); };
+
+test('a browser wallet off the page\'s chains is asked to switch, and refused a request until it has', async () => {
+  const { p, switches, fire } = roaming(1, false);
+  const { wallet } = setup([ext(p)]);
+
+  const session = await (await wallet.connect('example.fake')).approval;
+
+  assert.equal(session.chain, 1);
+  assert.deepEqual(switches(), ['0xaa36a7']);
+  await assert.rejects(wallet.request({ method: 'personal_sign' }), /on chain 1, which this page did not ask for/);
+  fire('chainChanged', '0xaa36a7');
+  assert.equal(await wallet.request({ method: 'personal_sign' }), '0xfeed');
+});
+
+test('a browser wallet that leaves the page\'s chains is asked back', async () => {
+  const { p, switches, fire } = roaming(11155111, false);
+  const { wallet } = setup([ext(p)]);
+  await (await wallet.connect('example.fake')).approval;
+
+  fire('chainChanged', '0x1'); fire('chainChanged', '0x1'); fire('chainChanged', 'mainnet');
+
+  assert.deepEqual(switches(), ['0xaa36a7']);
+  assert.equal(wallet.session()!.chain, 1);
+});
+
+test('a browser wallet resumed off the page\'s chains is not prompted, and is still refused a request', async () => {
+  const there = roaming(11155111);
+  const first = setup([ext(there.p)]);
+  await (await first.wallet.connect('example.fake')).approval;
+  const away = roaming(1, false);
+  const again = composeWallet(OPTS, { ...first.ports, wallets: createMemoryWallets([ext(away.p)]) });
+
+  const session = await again.resume();
+
+  assert.equal(session!.chain, 1);
+  assert.deepEqual(away.switches(), []);
+  await assert.rejects(again.request({ method: 'personal_sign' }), /on chain 1, which this page did not ask for/);
+});
+
+test('switch asks a browser wallet for one of the page\'s chains and follows it there with no event', async () => {
+  const { p, switches } = roaming(11155111);
+  const wallet = two([ext(p)]);
+  await (await wallet.connect('example.fake')).approval;
+  const seen: number[] = [];
+  wallet.on('chain', c => seen.push(c));
+
+  await wallet.switch(8453);
+
+  assert.deepEqual(switches(), ['0x2105']);
+  assert.equal(wallet.session()!.chain, 8453);
+  assert.deepEqual(seen, [8453]);
+});
+
+test('switch refuses a chain the page did not ask for without asking the wallet, and passes a refusal on', async () => {
+  const { p, switches } = roaming(11155111, false);
+  const wallet = two([ext(p)]);
+  await assert.rejects(wallet.switch(8453), /no wallet connected/);
+  await (await wallet.connect('example.fake')).approval;
+
+  await assert.rejects(wallet.switch(1), /did not ask for chain 1/);
+  await assert.rejects(wallet.switch(8453), (e: Error & { code?: number }) => e.code === 4001);
+
+  assert.deepEqual(switches(), ['0x2105']);
+  assert.equal(wallet.session()!.chain, 11155111);
+});

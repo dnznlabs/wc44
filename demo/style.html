@@ -132,7 +132,7 @@ h2 { font-size: 1.15em; margin-top: 28px; padding-top: 16px; border-top: 1px sol
 <pre data-show="#chip"></pre>
 
 <h3>4. The script</h3>
-<p>The script writes the account on the chip, and closes the panel on a connection or a click elsewhere. The network pill asks the wallet to switch with <code>wallet_switchEthereumChain</code>, an ordinary <code>request()</code>, and then shows the chain the session is on: the wallet decides, so the pill follows the <code>chain</code> event and never its own click. <code>&lt;wc44-account&gt;</code> hears the same event and changes with it. A wallet can be switched only among the <code>chains</code> the page gave <code>createWallet()</code>.</p>
+<p>The script writes the account on the chip, and closes the panel on a connection or a click elsewhere. The network pill calls <code>wallet.switch()</code> and then shows the chain the session is on: a browser wallet is asked and may refuse, so the pill follows the <code>chain</code> event and never its own click. <code>&lt;wc44-account&gt;</code> hears the same event and changes with it. A wallet can be switched only among the <code>chains</code> the page gave <code>createWallet()</code>.</p>
 <pre data-show="#script"></pre>
 
 <h2 id="without">Without the widget</h2>
@@ -200,7 +200,7 @@ const showNet = () => {
   if (![...net.options].some(o => o.value == session.chain)) net.add(new Option('Chain ' + session.chain, session.chain));
   net.value = session.chain; net.parentElement.title = net.selectedOptions[0].text;   // the icon names no network, so its tooltip does
 };
-net.onchange = () => { wallet.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x' + Number(net.value).toString(16) }] }).then(showNet, showNet); };
+net.onchange = () => { wallet.switch(Number(net.value)).then(showNet, showNet); };
 for (const name of ['session', 'chain', 'disconnect']) wallet.on(name, showNet);
 wallet.resume().then(() => { show(); showNet(); }, show);
 </script>
@@ -244,7 +244,7 @@ phone.onclick = () => {
 $('.copy').onclick = () => { navigator.clipboard.writeText(wallet.session().accounts[0]).catch(fail); menu.hidden = true; };
 $('.disconnect').onclick = () => { wallet.disconnect().then(show, fail); };
 /* The wallet decides: the pill shows the session's chain after asking, whatever was picked. */
-net.onchange = () => { wallet.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x' + Number(net.value).toString(16) }] }).then(show, show); };
+net.onchange = () => { wallet.switch(Number(net.value)).then(show, show); };
 
 for (const name of ['session', 'accounts', 'chain', 'disconnect', 'wallets']) wallet.on(name, show);
 wallet.capabilities().then(c => { phone.disabled = !c.relay; });   // false where the browser cannot reach a phone
