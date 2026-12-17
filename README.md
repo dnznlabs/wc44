@@ -54,7 +54,7 @@ Tried 2026-12-15 on an iPhone and the Android emulator ([#18](https://github.com
 ```bash
 make init           # Initialize the development environment (devbox, git hooks)
 make build          # The npm package: built into npm/lib/, packed, and installed from the tarball
-make serve          # The dev site on http://localhost:4400/ (the dev dapp, /widgets/<name>, /docs); rebuilds on a change under src/
+make serve          # The dev site on http://localhost:4400/ (the dev dapp, /widget, /style, /docs); rebuilds on a change under src/
 make check          # Everything a PR must pass: make test (typecheck first) and make e2e
 make size           # Minified and gzipped size of each module; fails past one chunk
 make help           # List every command

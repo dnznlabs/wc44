@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wc44 · style</title>
+<link rel="stylesheet" data-theme href="/themes/dev.css">
+<link rel="stylesheet" href="/site.css">
+<style>
+/* The pretend dapp around the example. None of this is about wc44. */
+.stage { position: relative; min-height: 300px; display: grid; grid-template-rows: auto 1fr; border-radius: 18px; color: #f4f1ff; font: 15px/1.5 ui-rounded, system-ui, sans-serif; background: radial-gradient(120% 90% at 0% 0%, #3a2a78, #120f24 70%); }
+.stage header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+.brand::before { content: ''; width: 18px; height: 18px; border-radius: 6px; background: linear-gradient(135deg, #b9f25c, #5ce0f2); }
+.hero { padding: 24px 16px 40px; display: grid; gap: 8px; align-content: center; }
+.hero b { font-size: 1.6em; line-height: 1.2; } .hero span { color: #a59fc4; }
+</style>
+<style id="look">
+/* The eleven properties, set on whatever holds the elements. */
+.wallet {
+  --wc44-font: 15px/1.5 ui-rounded, system-ui, sans-serif;
+  --wc44-fg: #f4f1ff;
+  --wc44-bg: #1b1730;
+  --wc44-muted: #a59fc4;
+  --wc44-accent: #b9f25c;
+  --wc44-on-accent: #141222;
+  --wc44-border: #342d55;
+  --wc44-radius: 14px;
+  --wc44-gap: 10px;
+  --wc44-pad: 12px;
+  --wc44-code: #fff;
+}
+/* Single pieces, through ::part(). The panel is the frame here, so the elements' own box is not one. */
+.wallet ::part(box) { padding: 0; border: 0; background: none; }
+.wallet ::part(label) { font-size: .7em; letter-spacing: .08em; text-transform: uppercase; }
+.wallet ::part(row) { justify-content: space-between; flex-wrap: nowrap; }
+.wallet ::part(account) { font: .75em/1.4 ui-monospace, Menlo, Consolas, monospace; text-align: right; }
+.wallet ::part(via), .wallet ::part(status) { font-size: .75em; padding: 1px 8px; border-radius: 99px; color: var(--wc44-accent); border: 1px solid var(--wc44-border); }
+.wallet ::part(wallet) { justify-content: flex-start; color: var(--wc44-fg); background: var(--wc44-border); }
+.wallet ::part(pair), .wallet ::part(link), .wallet ::part(copy), .wallet ::part(wake) { border-radius: 99px; }
+.wallet ::part(disconnect) { padding: 4px; font-weight: 500; color: #ff9d9d; background: none; border: 0; }
+</style>
+<style id="chip">
+/* The chip and its panel are the page's own: a <details>, so opening it takes no script. */
+.wallet { position: relative; font: var(--wc44-font); }
+.wallet summary { list-style: none; cursor: pointer; padding: 6px 14px; border-radius: 99px; font-weight: 600; color: var(--wc44-on-accent); background: var(--wc44-accent); }
+.wallet summary::-webkit-details-marker { display: none; }
+.wallet.on summary { display: flex; align-items: center; gap: 8px; color: var(--wc44-fg); background: var(--wc44-bg); border: 1px solid var(--wc44-border); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .85em; }
+.wallet.on summary::before { content: ''; width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(from calc(var(--hue) * 1deg), #b9f25c, #5ce0f2, #b98cff, #b9f25c); }
+.wallet summary:focus-visible { outline: 2px solid var(--wc44-fg); outline-offset: 2px; }
+.wallet .panel { position: absolute; z-index: 1; top: calc(100% + 8px); right: 0; width: min(320px, calc(100vw - 64px)); padding: 14px; color: var(--wc44-fg); background: var(--wc44-bg); border: 1px solid var(--wc44-border); border-radius: 18px; box-shadow: 0 12px 32px #0008; }
+</style>
+</head>
+<body>
+<h1>wc44 · style</h1>
+<nav><a href="/">dapp</a><a href="/widget">widget</a><a href="/style">style</a><a href="/docs">docs</a>
+<label class="muted">theme <select data-pick-theme><option value="dev">dev</option><option value="light">light</option></select></label></nav>
+<p>The same two elements as on the <a href="/widget">widget</a> page, dressed as a dapp would: an account chip in the corner of a header, which opens. It is a working wallet, not a picture, and it does not change with the theme switch above, because it sets its own look. Everything that makes it is below.</p>
+
+<div class="stage">
+<header>
+<div class="brand">Example dapp</div>
+<details class="wallet">
+<summary>Connect wallet</summary>
+<div class="panel">
+<wc44-connect></wc44-connect>
+<wc44-account></wc44-account>
+</div>
+</details>
+</header>
+<div class="hero"><b>Your dapp goes here.</b><span>The chip in the corner is the whole of the wallet's place on the page.</span></div>
+</div>
+
+<h2>1. The markup</h2>
+<p>Both elements sit in one panel. Each shows nothing when it has nothing to show, so the panel holds the picker until a wallet connects and the account after: the page never swaps them.</p>
+<pre data-show=".wallet"></pre>
+
+<h2>2. The look</h2>
+<p>The eleven <code>--wc44-*</code> properties carry the colours, the font, the corners and the spacing. <code>::part()</code> reaches any single piece for the rest: here it drops the elements' own frame, turns the status into a pill and the Disconnect button into plain text. The parts are listed on the <a href="/widget">widget</a> page.</p>
+<pre data-show="#look"></pre>
+
+<h2>3. The chip</h2>
+<p>The chip and the panel are the page's own markup and style, a <code>&lt;details&gt;</code> placed under its summary. wc44 has no part in them.</p>
+<pre data-show="#chip"></pre>
+
+<h2>4. The script</h2>
+<p>All the script does is write the account on the chip, and close the panel on a connection or a click elsewhere.</p>
+<pre data-show="#script"></pre>
+
+<script type="module">
+/* The page shows its own source, so what is printed is what runs. Read before the script below changes the chip. */
+for (const pre of document.querySelectorAll('pre[data-show]')) { const e = document.querySelector(pre.dataset.show); pre.textContent = (e.matches('style,script') ? e.textContent : e.outerHTML).trim(); }
+</script>
+<script type="module" id="script">
+import { wallet } from '/site.js';   // createWallet(...), handed to each element as its `wallet`
+
+const menu = document.querySelector('.wallet'), chip = menu.querySelector('summary');
+const show = () => {
+  const session = wallet.session(), account = session && session.accounts[0];
+  chip.textContent = account ? account.slice(0, 6) + '…' + account.slice(-4) : 'Connect wallet';
+  menu.classList.toggle('on', !!account);
+  if (account) menu.style.setProperty('--hue', parseInt(account.slice(2, 5), 16) % 360);
+};
+for (const name of ['session', 'accounts', 'disconnect']) wallet.on(name, show);
+wallet.on('session', () => { menu.open = false; });
+wallet.resume().then(show, show);
+document.addEventListener('click', e => { if (!menu.contains(e.target)) menu.open = false; });
+</script>
+</body>
+</html>

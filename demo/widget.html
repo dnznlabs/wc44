@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wc44 · widget</title>
+<link rel="stylesheet" data-theme href="/themes/dev.css">
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<h1>wc44 · widget</h1>
+<nav><a href="/">dapp</a><a href="/widget">widget</a><a href="/style">style</a><a href="/docs">docs</a>
+<label class="muted">theme <select data-pick-theme><option value="dev">dev</option><option value="light">light</option></select></label></nav>
+<p>The three elements, each in a frame that names it, as they come with a theme and nothing else. They share one wallet, which is also the one on the <a href="/">dapp</a> page, where the project ID is set.</p>
+
+<p id="connect">The picker. It lists the wallets in this browser, and reaches a wallet on a phone by a QR code, a link or the copied pairing. It shows nothing while a wallet is connected.</p>
+<fieldset class="frame"><legend>&lt;wc44-connect&gt;</legend><wc44-connect></wc44-connect></fieldset>
+<p class="muted">Parts: <code>box</code> <code>label</code> <code>wallet</code> <code>wallet-name</code> <code>icon</code> <code>note</code> <code>pair</code> <code>code</code> <code>link</code> <code>copy</code>. Fires <code>wc44-error</code> when connecting or copying fails.</p>
+
+<p id="account">The connected wallet: its name, account, chain and relay status, the way back to the wallet for an approval, and Disconnect. It shows nothing while no wallet is connected.</p>
+<fieldset class="frame"><legend>&lt;wc44-account&gt;</legend><wc44-account></wc44-account></fieldset>
+<p class="muted">Parts: <code>box</code> <code>row</code> <code>label</code> <code>icon</code> <code>name</code> <code>via</code> <code>account</code> <code>chain</code> <code>status</code> <code>wake</code> <code>disconnect</code>. Fires <code>wc44-error</code> when disconnecting fails.</p>
+
+<p id="log">A running log of what the wallet says, newest first. A page may leave it out, and may add lines of its own with <code>write()</code>; the first line here was written by this page.</p>
+<fieldset class="frame"><legend>&lt;wc44-log&gt;</legend><wc44-log></wc44-log></fieldset>
+<p class="muted">Parts: <code>box</code> <code>log</code>.</p>
+<script type="module">
+import '/site.js';
+document.querySelector('wc44-log').write('a line of the page\'s own');
+</script>
+</body>
+</html>
