@@ -75,7 +75,7 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
   relay.on('session', v => { rec.via = 'relay'; save(); emit('session', v); });
   relay.on('disconnect', () => { if (rec.via === 'relay') { rec.via = null; save(); } emit('disconnect'); });
 
-  let inj: ReturnType<typeof injectedLink> | null = null;
+  let inj: ReturnType<typeof injectedLink> | null = null, resuming: Promise<Session | null> | null = null;
   const list = (): WalletInfo[] => wallets.list().map(({ id, name, icon }) => ({ id, name, icon: safeIcon(icon) ? icon : null }));
   const find = (id: string | null) => wallets.list().find(x => x.id === id);
   const active = (): Via | null => (rec.via === 'relay' ? relay : rec.via ? inj : null);
@@ -97,14 +97,16 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
       }
       return relay.connect();
     },
-    async resume() {
+    /* Calls made while one is under way share its result, so a wallet in the browser is asked once
+       however many parts of a page resume it. */
+    resume: () => resuming ||= (async () => {
       if (rec.via === 'relay' || !rec.via) { const s = await relay.resume(); return rec.via ? s : null; }
       /* An extension announces itself a moment after load; give it that moment. */
       for (let i = 0; i < 10 && !find(rec.via); i++) await new Promise<void>(r => rest.clock.after(50, r));
       const d = find(rec.via); if (!d) return null;
       if (!inj) inj = injectedLink(d, emit);
       return inj.session() || inj.open(true);
-    },
+    })().finally(() => { resuming = null; }),
     links: relay.links,
     wake: () => { const a = active(); return a ? a.wake() : null; },
     request(q) { const a = active(); return a ? a.request(q) : Promise.reject(new Error('no wallet connected')); },
