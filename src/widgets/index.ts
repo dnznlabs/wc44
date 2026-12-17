@@ -114,7 +114,7 @@ class Wc44Connect extends Base {
     this.#auto(w);
     const here = w.wallets(), uri = w.pairing(), out: Node[] = [];
     if (here.length) out.push(el('span', 'label', 'Wallets in this browser'));
-    for (const { id, name, icon } of here) out.push(el('button', 'wallet', null, { onclick: () => { w.connect(id).then(c => c.approval).then(this.paint, this.fail); } }, [...(icon ? [el('img', 'icon', null, { src: icon, alt: '' })] : []), el('span', 'wallet-name', name)]));
+    for (const { id, name, icon } of here) out.push(el('button', 'wallet', null, { onclick: () => { w.connect(id).then(c => c.approval).then(this.paint, this.fail); } }, [...(icon ? [el('img', 'icon', null, { src: icon, alt: '', referrerPolicy: 'no-referrer' })] : []), el('span', 'wallet-name', name)]));
     if (h.relay === false) out.push(el('span', 'note', 'This browser cannot reach a wallet on a phone.'));
     if (h.relay && !uri) out.push(el('button', 'pair', 'Connect a wallet on a phone', { onclick: () => { this.#pair(w, true); } }));
     if (h.relay && uri) {
@@ -150,7 +150,7 @@ class Wc44Account extends Base {
     } });
     const row = (label: string, ...kids: Node[]) => el('div', 'row', null, {}, [el('span', 'label', label), ...kids]);
     return [
-      row('wallet', ...(icons && icons[0] ? [el('img', 'icon', null, { src: icons[0], alt: '' })] : []),
+      row('wallet', ...(icons && icons[0] ? [el('img', 'icon', null, { src: icons[0], alt: '', referrerPolicy: 'no-referrer' })] : []),
         url ? el('a', 'name', name || 'Wallet', { href: url, target: '_blank', rel: 'noopener noreferrer' }) : el('span', 'name', name || 'Wallet'),
         el('span', 'via', relay ? 'by relay' : 'in this browser')),
       row('account', copy, el('span', 'account', a && a.slice(0, 6) + '…' + a.slice(-4), { title: a })),

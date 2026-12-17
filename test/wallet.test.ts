@@ -47,14 +47,14 @@ test('connect with a wallet\'s id asks that wallet and never opens the relay', a
   assert.deepEqual(relay.urls, []);
 });
 
-test('a browser wallet\'s icon that is neither https nor an image in the link is listed and kept as none', async () => {
+test('a browser wallet\'s icon that is not an image in the link, https included, is listed and kept as none', async () => {
   const { p } = provider();
   const { wallet } = setup([ext(p, 'a.bad', 'javascript:alert(1)'), ext(p, 'b.html', 'data:text/html,<script>alert(1)</script>'), ext(p, 'c.http', 'http://wallet.example/i.png'), ext(p, 'd.good', 'https://wallet.example/i.png')]);
 
   const listed = wallet.wallets().map(w => w.icon);
   const session = await (await wallet.connect('a.bad')).approval;
 
-  assert.deepEqual(listed, [null, null, null, 'https://wallet.example/i.png']);
+  assert.deepEqual(listed, [null, null, null, null]);
   assert.deepEqual(session.wallet.icons, []);
 });
 

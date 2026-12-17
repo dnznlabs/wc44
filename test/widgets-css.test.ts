@@ -64,3 +64,12 @@ test('each theme sets every property the widgets read, and no other', () => {
     assert.deepEqual(set, read, name);
   }
 });
+
+test('every image a widget draws is fetched with no referrer', () => {
+  const source = readFileSync(new URL('../src/widgets/index.ts', import.meta.url), 'utf8');
+
+  const images = source.match(/el\('img'[^)]*\)/g) || [];
+
+  assert.ok(images.length > 0);
+  for (const img of images) assert.match(img, /referrerPolicy: 'no-referrer'/);
+});
