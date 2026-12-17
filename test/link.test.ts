@@ -2,7 +2,7 @@
 // official client's own cipher and key agreement.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decrypt, encrypt } from '@walletconnect/utils';
+import { decrypt, deriveSymKey, encrypt, generateKeyPair } from '@walletconnect/utils';
 import { createMemoryClock } from '../src/adapters/clock/memory.ts';
 import { createSystemClock } from '../src/adapters/clock/system.ts';
 import { createWebCrypto, createWebRandom } from '../src/adapters/crypto/webcrypto.ts';
@@ -63,7 +63,7 @@ test('the relay is opened with the sign-in, the project and a client name', asyn
   assert.match(u.searchParams.get('ua')!, /^wc-2\/js-/);
 });
 
-test('an approval settles the session with the wallet\'s accounts, chains and name', async () => {
+test('an approval settles the session with the wallet\'s accounts, chains and name, on the first of the page\'s chains', async () => {
   const { link, relay } = setup();
   const { uri, approval } = await link.connect();
   const sessions: unknown[] = []; link.on('session', s => sessions.push(s));
@@ -73,7 +73,7 @@ test('an approval settles the session with the wallet\'s accounts, chains and na
 
   assert.deepEqual(session.accounts, [ADDR]);
   assert.deepEqual(session.chains, [8453, 1]);
-  assert.equal(session.chain, 8453);
+  assert.equal(session.chain, 1);
   assert.equal(session.wallet.name, 'Hand Wallet');
   assert.equal(link.wake(), 'hand://');
   assert.deepEqual(sessions, [session]);
@@ -98,10 +98,10 @@ test('a request goes to the session\'s chain unless one is named, and resolves w
   await approval;
 
   const a = await link.request({ method: 'personal_sign', params: ['0x00', ADDR] });
-  const b = await link.request({ method: 'eth_sendTransaction', params: [{}], chain: 1 });
+  const b = await link.request({ method: 'eth_sendTransaction', params: [{}], chain: 8453 });
 
   assert.equal(a, '0xfeed'); assert.equal(b, '0xfeed');
-  assert.deepEqual(w.seen, [{ method: 'personal_sign', chainId: 'eip155:8453' }, { method: 'eth_sendTransaction', chainId: 'eip155:1' }]);
+  assert.deepEqual(w.seen, [{ method: 'personal_sign', chainId: 'eip155:1' }, { method: 'eth_sendTransaction', chainId: 'eip155:8453' }]);
 });
 
 test('a refusal rejects the request with the wallet\'s code', async () => {
@@ -486,13 +486,13 @@ test('switch moves the session among the approved chains without asking the wall
   const seen: number[] = [];
   link.on('chain', c => seen.push(c));
 
-  await link.switch(1);
+  await link.switch(8453);
   await link.request({ method: 'personal_sign', params: ['0x00', ADDR] });
   await assert.rejects(link.switch(10), /has not approved chain 10/);
 
-  assert.deepEqual(seen, [1]);
-  assert.equal(link.session()!.chain, 1);
-  assert.deepEqual(w.seen, [{ method: 'personal_sign', chainId: 'eip155:1' }]);
+  assert.deepEqual(seen, [8453]);
+  assert.equal(link.session()!.chain, 8453);
+  assert.deepEqual(w.seen, [{ method: 'personal_sign', chainId: 'eip155:8453' }]);
 });
 
 test('switch refuses a chain the wallet left out of its approval', async () => {
@@ -544,7 +544,7 @@ test('a request older than the fifty newest handled is not new either', async ()
   assert.equal(link.session()!.chain, 1);
 });
 
-test('a second settle is ignored, and so is anything before the first', async () => {
+test('a second settle is ignored, and an update before the first is taken after it', async () => {
   const { link, w, approval } = await settled({ hold: true });
   const seen: string[] = []; link.on('session', () => seen.push('session')); link.on('accounts', () => seen.push('accounts'));
   w.send({ id: 60, jsonrpc: '2.0', method: 'wc_sessionUpdate', params: { namespaces: { eip155: { accounts: ['eip155:1:' + OTHER] } } } }, 1104);
@@ -556,8 +556,8 @@ test('a second settle is ignored, and so is anything before the first', async ()
   await quiet();
 
   assert.equal(before, null);
-  assert.deepEqual(link.session()!.accounts, [ADDR]);
-  assert.deepEqual(seen, ['session']);
+  assert.deepEqual(link.session()!.accounts, [OTHER]);
+  assert.deepEqual(seen, ['session', 'accounts']);
 });
 
 test('a refusal that comes after the wallet gave its key does not end the pairing', async () => {
@@ -802,4 +802,162 @@ test('a listener that throws stops neither the other listeners nor the emitter',
 
   assert.deepEqual(seen, [1, 2]);
   assert.equal(unhandled.length, 2);
+});
+
+/** A transport whose sockets can be watched: `sent` is every frame sent, and `refuse(f)` answers a
+    frame with an error instead of sending it. */
+function watched(relay: ReturnType<typeof createMemoryRelay>, refuse: (f: any) => boolean = () => false) {
+  const socks: (Socket & { sent: any[] })[] = [];
+  const transport = (url: string) => {
+    const sock = relay.transport(url) as Socket & { sent: any[] }, send = sock.send.bind(sock);
+    sock.sent = [];
+    sock.send = (d: string) => { const f = JSON.parse(d); sock.sent.push(f); if (!refuse(f)) return send(d); queueMicrotask(() => sock.onmessage!({ data: JSON.stringify({ id: f.id, jsonrpc: '2.0', error: { message: 'no' } }) } as MessageEvent)); };
+    socks.push(sock); return sock;
+  };
+  return { transport, socks };
+}
+
+test('relay calls made in one millisecond each get an id of their own', async () => {
+  const relay = createMemoryRelay(), t = watched(relay);
+  const link = composeWalletLink(OPTS, { store: createMemoryStore(), transport: t.transport, clock: createMemoryClock(AT), ...CRYPTO });
+  const { uri, approval } = await link.connect();
+  wallet(relay, uri, () => ({ result: '0xfeed' }));
+  await approval;
+
+  await Promise.all([1, 2, 3].map(() => link.request({ method: 'personal_sign' })));
+  await link.disconnect();
+
+  const ids = t.socks.flatMap(x => x.sent).filter(f => f.method).map(f => f.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(link.session(), null);
+});
+
+test('a relay that refuses the answer to the settle still settles the approval', async () => {
+  const relay = createMemoryRelay(), t = watched(relay, f => f.params && f.params.tag === 1103);
+  const link = composeWalletLink(OPTS, { store: createMemoryStore(), transport: t.transport, clock: createSystemClock(), ...CRYPTO });
+  link.on('error', () => {});
+  const { uri, approval } = await link.connect();
+
+  wallet(relay, uri, () => null);
+
+  assert.deepEqual((await approval).accounts, [ADDR]);
+});
+
+test('an update that drops the session\'s chain moves it to another of the page\'s, and one with none of them is ignored', async () => {
+  const { link, w } = await settled();
+  const seen: unknown[] = []; link.on('chain', c => seen.push(c)); link.on('accounts', a => seen.push(a));
+
+  w.send({ id: 61, jsonrpc: '2.0', method: 'wc_sessionUpdate', params: { namespaces: { eip155: { accounts: ['eip155:8453:' + OTHER] } } } }, 1104);
+  await until(() => seen.length === 2);
+  w.send({ id: 62, jsonrpc: '2.0', method: 'wc_sessionUpdate', params: { namespaces: { eip155: { accounts: ['eip155:10:' + ADDR] } } } }, 1104);
+  await quiet();
+
+  assert.deepEqual(seen, [[OTHER], 8453]);
+  assert.deepEqual(link.session()!.chains, [8453]);
+});
+
+test('a stored session is shown only through the checks the wire has, and on one of the page\'s chains', async () => {
+  const good = await settled(), rec = JSON.parse(good.store.get()!);
+  good.link.close();
+  const from = (session: unknown) => composeWalletLink(OPTS, { ...good.ports, store: createMemoryStore(JSON.stringify({ ...rec, session })) });
+
+  const off = from({ ...rec.session, chain: 56, namespaces: { eip155: { accounts: ['eip155:56:' + ADDR] } } });
+  const odd = from({ ...rec.session, namespaces: { eip155: { accounts: 'eip155:1:' + ADDR } } });
+  const hostile = from({ ...rec.session, accounts: [7, ADDR], peer: { name: 'W', url: 'javascript:alert(1)', icons: ['javascript:x', 'https://w.example/i.png'], redirect: { native: 'javascript:x' } } });
+
+  assert.equal(off.session(), null);
+  assert.equal(odd.session(), null);
+  assert.deepEqual(hostile.session()!.accounts, [ADDR]);
+  assert.deepEqual(hostile.session()!.wallet, { name: 'W', icons: ['https://w.example/i.png'] });
+  assert.equal(hostile.wake(), null);
+});
+
+test('a pairing that expired while the page was away cannot be settled after it', async () => {
+  const first = await settled({ hold: true }, createMemoryClock(AT));
+  await quiet();
+  first.link.close();
+  const later = composeWalletLink(OPTS, { ...first.ports, clock: createMemoryClock(AT + 301000) });
+  const seen: unknown[] = []; later.on('session', s => seen.push(s));
+
+  await later.resume();
+  first.w.settle(); await quiet();
+
+  assert.equal(later.session(), null);
+  assert.deepEqual(seen, []);
+});
+
+test('of two answers to a proposal that arrive together, the first stands', async () => {
+  const { link, relay } = setup();
+  const { uri, approval } = await link.connect();
+  const symKey = uri.split('symKey=')[1]!, pairing = uri.slice(3, 67), sent = JSON.parse(decrypt({ symKey, encoded: relay.published[0]!.message }));
+  const a = generateKeyPair(), b = generateKeyPair(), peer = relay.peer();
+  for (const kp of [a, b]) peer.publish(pairing, encrypt({ symKey, message: JSON.stringify({ id: sent.id, jsonrpc: '2.0', result: { relay: { protocol: 'irn' }, responderPublicKey: kp.publicKey } }) }), 1101);
+  await quiet();
+
+  const key = deriveSymKey(a.privateKey, sent.params.proposer.publicKey);
+  peer.publish(sha(key), encrypt({ symKey: key, message: JSON.stringify({ id: 77, jsonrpc: '2.0', method: 'wc_sessionSettle', params: { expiry: 4_000_000_000, controller: { publicKey: a.publicKey, metadata: { name: 'A' } }, namespaces: { eip155: { accounts: ['eip155:1:' + ADDR] } } } }) }), 1102);
+
+  assert.equal((await approval).wallet.name, 'A');
+});
+
+test('a socket that could not subscribe is closed, and the next try opens another', async () => {
+  const good = await settled(); good.link.close();
+  let refusing = true;
+  const t = watched(good.relay, f => refusing && f.method === 'irn_batchSubscribe');
+  const link = composeWalletLink(OPTS, { ...good.ports, transport: t.transport });
+
+  await assert.rejects(link.resume(), /no/);
+  refusing = false;
+  await link.resume();
+
+  assert.equal(t.socks.length, 2);
+  assert.equal(t.socks[0]!.readyState, 3);
+  assert.equal(await link.request({ method: 'personal_sign' }), '0xfeed');
+});
+
+test('starting a pairing ends a live session with its wallet, and says so', async () => {
+  const { link, relay } = await settled();
+  let gone = 0; link.on('disconnect', () => gone++);
+  const before = relay.published.filter(m => m.tag === 1112).length;
+
+  await link.connect();
+
+  assert.equal(relay.published.filter(m => m.tag === 1112).length, before + 1);
+  assert.equal(gone, 1);
+});
+
+test('a frame too long to be the protocol\'s is not read', async () => {
+  const relay = createMemoryRelay(), t = watched(relay);
+  const link = composeWalletLink(OPTS, { store: createMemoryStore(), transport: t.transport, clock: createSystemClock(), ...CRYPTO });
+  const errors: Error[] = []; link.on('error', e => errors.push(e));
+  await link.connect();
+
+  t.socks[0]!.onmessage!({ data: '{'.repeat(300001) } as MessageEvent);
+  t.socks[0]!.onmessage!({ data: '{' } as MessageEvent);
+
+  assert.equal(errors.length, 1);
+});
+
+test('what a wallet calls a code, a chain or a CAIP-10 chain id is kept only as a safe whole number', async () => {
+  const { link, w } = await settled({ accounts: ['eip155:1:' + ADDR, 'eip155:8453:' + ADDR, 'eip155:1234567890123456:' + ADDR] }, undefined, () => ({ error: { code: 'x' as unknown as number, message: 'no' } }));
+  const chains: number[] = []; link.on('chain', c => chains.push(c));
+
+  const e = await link.request({ method: 'personal_sign' }).then(() => null, (x: Error & { code?: unknown }) => x);
+  w.send(event(70, 'chainChanged', true), 1110); w.send(event(71, 'chainChanged', '0x2105'), 1110);
+  await until(() => chains.length);
+
+  assert.equal(e!.code, undefined);
+  assert.deepEqual(link.session()!.chains, [1, 8453]);
+  assert.deepEqual(chains, [8453]);
+});
+
+test('a session resumed again and again has one timer for its end', async () => {
+  const mem = createMemoryClock(AT);
+  let long = 0;
+  const clock: Clock = { now: mem.now, after: (ms, f) => { if (ms > 3600000) long++; mem.after(ms, f); } };
+  const { link } = await settled({}, clock);
+
+  for (let i = 0; i < 3; i++) await link.resume();
+
+  assert.equal(long, 1);
 });

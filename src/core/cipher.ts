@@ -40,12 +40,14 @@ function tag(key: Bytes, nonce: Bytes, ct: Bytes): Bytes {
 /* Past this the length no longer fits the 32 bits the tag is given below, long before the block counter would wrap. */
 const MAX = 0xffffffff;
 
-export function seal(key: Bytes, nonce: Bytes, plain: Bytes): Bytes { if (plain.length > MAX) throw new Error('too long'); const ct = xor(key, nonce, plain); return cat(ct, tag(key, nonce, ct)); }
+/* A short key or nonce that is a view into a larger buffer would otherwise be read past its end. */
+const sized = (key: Bytes, nonce: Bytes) => { if (key.length !== 32 || nonce.length !== 12) throw new Error('bad key or nonce'); };
+export function seal(key: Bytes, nonce: Bytes, plain: Bytes): Bytes { sized(key, nonce); if (plain.length > MAX) throw new Error('too long'); const ct = xor(key, nonce, plain); return cat(ct, tag(key, nonce, ct)); }
 
 /** Throws on a message too short to carry a tag, and on a tag that does not match. */
 export function open(key: Bytes, nonce: Bytes, sealed: Bytes): Bytes {
   if (sealed.length < 16) throw new Error('short message');
-  if (sealed.length > MAX + 16) throw new Error('too long');
+  sized(key, nonce); if (sealed.length > MAX + 16) throw new Error('too long');
   const ct = sealed.subarray(0, sealed.length - 16), want = sealed.subarray(sealed.length - 16), got = tag(key, nonce, ct);
   let d = 0; for (let i = 0; i < 16; i++) d |= want[i]! ^ got[i]!;
   if (d) throw new Error('bad tag');
