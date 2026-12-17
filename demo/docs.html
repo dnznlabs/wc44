@@ -19,7 +19,7 @@ import { qrSvg } from '@dnzn/wc44/qr';
 
 const wallet = createWallet({
   projectId: '&lt;your Reown project ID&gt;',
-  chains: [1],                      // the first is the default; a phone wallet on any other is not followed
+  chains: [1],                      // the first is the default
   metadata: { name: 'My dapp', url: location.origin },
   store: createLocalStore('my-dapp'), // survives a reload
 });
