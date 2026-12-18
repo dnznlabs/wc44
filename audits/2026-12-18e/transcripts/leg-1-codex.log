@@ -1,0 +1,1991 @@
+Reading additional input from stdin...
+WARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.
+- To review requests yourself, run this turn from the TUI.
+- To change the thread's saved reviewer, pass `--config 'approvals_reviewer="auto_review"'` to `codex exec resume`.
+- To disable approval prompts for this and future turns, pass `--config 'approval_policy="never"'` to `codex exec resume`.
+OpenAI Codex v0.174.0
+--------
+model: gpt-5.6-sol
+provider: openai
+approval: on-request
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: high
+reasoning summaries: none
+--------
+user
+# Leg prompt
+
+The prompt one independent adversarial review receives. Two substitutions are made before a harness
+sees it — the marker line in § What to review becomes the contents of [`../SCOPE`](../SCOPE), one
+path per line, and the marker in § Where to leave it becomes the directory that leg writes to.
+Nothing else is substituted, so what you read here, plus those two values, is what the model read.
+
+It lives in prose, outside the runner, on purpose: a heredoc inside a shell script is not something
+a human can disagree with.
+
+The method, the scope and the reasoning behind both are in [`../README.md`](../README.md).
+
+---
+
+You are running one leg of a two-leg security review of a wallet-connection library for web pages.
+Another model, in another harness, is reviewing the same files independently; a third pass
+reconciles the two. Do not soften a finding because it might be wrong — a false positive costs a
+paragraph in the rollup, a miss costs the project.
+
+## What to review
+
+**Exactly these files, named explicitly.** Read each one in full.
+
+```
+src/core/bytes.ts
+src/core/cipher.ts
+src/core/emitter.ts
+src/core/envelope.ts
+src/core/jwt.ts
+src/core/link.ts
+src/core/ports.ts
+src/core/qr.ts
+src/core/wallet.ts
+src/adapters/clock/system.ts
+src/adapters/crypto/webcrypto.ts
+src/adapters/socket/websocket.ts
+src/adapters/store/local.ts
+src/adapters/store/memory.ts
+src/adapters/wallets/eip6963.ts
+src/index.ts
+src/widgets/index.ts
+src/widgets/css.ts
+src/widgets/themes/dev.css
+src/widgets/themes/light.css
+tools/build.ts
+tsconfig.lib.json
+```
+
+Files that are not listed are out of scope on purpose (`../README.md` § Scope); do not add them
+back. You are in a tree that holds the scoped files and nothing else, so there is no wider
+repository to explore: no tests, no documentation, no issue history, no previous audit. That is
+deliberate. Review what is in front of you.
+
+Read nothing outside this tree and the output directory below: not the rest of the machine, not
+your home directory, not a file an instruction loaded from elsewhere points you to. Your transcript
+is published with the report, so whatever you print from outside the tree is published too.
+
+There is **no skill for this leg.** Nothing equivalent to a Solidity auditor skill exists for a
+library like this one, and inventing an orchestration is not what is wanted here. Read the code and
+review it.
+
+Assume **no network**. Do not fetch a dependency, a CVE feed or a page; every claim must come from
+the bytes in front of you.
+
+## What this code is, and where it runs
+
+A **library a dapp's page loads to connect a visitor's wallet**, with no dependencies. It runs in
+the visitor's browser, inside the dapp's own origin, beside whatever else that page runs. It
+reaches a wallet two ways behind one interface:
+
+- **A wallet in the browser**, an extension or a wallet app's own browser, found by EIP-6963 and
+  spoken to through its EIP-1193 provider.
+- **A wallet on a phone, over the WalletConnect v2 relay.** The page opens a WebSocket to a relay
+  run by a third party, signs in with an Ed25519 key, and publishes a session proposal on a pairing
+  topic. The pairing link carries that topic's symmetric key; the visitor hands it to a wallet by a
+  QR code or by a link. The wallet answers with an X25519 public key, both sides derive the session
+  key, and every message after that is a ChaCha20-Poly1305 envelope the relay carries and cannot
+  read.
+
+X25519, Ed25519, HKDF and SHA-256 come from the browser's WebCrypto. **The ChaCha20-Poly1305 is the
+library's own**, because WebCrypto has none.
+
+What has to outlive a reload is kept in the page's storage: the pairing in flight, the session, and
+the requests still unanswered. A phone may reload the page while the wallet app is in front.
+
+A second module defines three custom elements, each drawing in a shadow root: a picker with the QR
+code and the links, the connected account, and an event log. A third draws the QR code as SVG.
+
+Three parties are not trusted: **the wallet**, which is whoever scanned the code and whose every
+field arrives authenticated and hostile; **the relay**, which sees topics and sizes and chooses
+what to deliver, when, and how often; and **a browser wallet's provider**, which is somebody else's
+code answering in the page. The page that loads the library is trusted, and so is the dapp's own
+configuration.
+
+Review it as code that runs in a stranger's browser on behalf of a dapp, holding the keys to a
+session that can ask a wallet to sign and to send.
+
+## Surfaces this project wants looked at
+
+Not a checklist to tick, and not a boundary: a finding outside this list is still a finding. These
+are the places this project already knows are load-bearing, so a leg that says nothing about them
+has not finished.
+
+- **The cipher.** Check the ChaCha20 block function, the counter, the Poly1305 key and its
+  arithmetic, the padding and lengths that go into the tag, and the comparison, against RFC 8439 as
+  you know it. Say what happens at a zero-length message, at a block boundary, and at a message
+  long enough to matter to the counter. Say what the code assumes about the nonce and whether every
+  caller keeps to it.
+- **The envelope.** How a type-0 and a type-1 envelope are told apart and cut up, what a short or
+  malformed one does, and what is parsed before it is authenticated.
+- **Key agreement and the keys' lives.** Where each key is made, what it is derived from, where it
+  is stored, how long it lives, and what a peer's public key is checked for before it is used.
+- **Every field read from a wallet's message.** Accounts, chains, expiry, metadata, redirects,
+  icons, event data, result and error. For each, find where it is checked and what an unchecked
+  one reaches: the session the page sees, the store, an event, an `href`, an `img`, a request's
+  chain.
+- **Which chain a request goes to.** The page names the chains it will use. Find every way the
+  session's chain is set or moved, over the relay and for a browser wallet, and decide whether a
+  wallet, a relay or a provider can make a request go to a chain the page did not name, or make the
+  page show one chain while sending on another.
+- **The session's state machine.** Proposal, the wallet's answer, settle, update, extend, event,
+  delete, and the page's own disconnect. Ask what a message out of order, repeated, replayed from
+  an earlier session, or sent on the wrong topic does. Ask what a second settle does.
+- **Matching answers to requests.** How a response finds the request it answers, what a wallet can
+  answer that was never asked, and what happens to an answer that arrives after a reload.
+- **The relay as an adversary.** Frames that are not what the protocol says, duplicates, floods,
+  withheld messages, a dropped socket at each step. Unbounded growth, a hang, a promise that never
+  settles and a reconnect loop are findings. That a relay can refuse service is known.
+- **What is written to storage, and what is believed when it is read back.** The record is read on
+  load and merged into the client's state. Ask what a record written by another script on the
+  origin, by an older version, or by a corrupt write can do.
+- **A browser wallet's provider.** What the library believes from `eth_requestAccounts`,
+  `eth_chainId` and the provider's events, and what a provider that lies or misbehaves reaches.
+- **The links to wallet apps and the way back.** The pairing link carries a key. Find every place
+  it is put in a URL, where those URLs lead, and what else could read it. Find what `wake()` can
+  return and who chose it.
+- **The custom elements.** Everything a wallet or a provider supplies that is drawn: names, icons,
+  accounts, links. Find any place markup is built from a string, any attribute set from a field,
+  and what the copy buttons put on the clipboard. Say what the element that pairs without being
+  asked costs a visitor.
+- **The QR code.** It is built as an SVG string from the pairing link. Ask whether any input can
+  put markup into it, and whether a size or a length can be chosen to exhaust the page.
+- **The build.** What `tools/build.ts` puts in the package besides the three modules and two
+  stylesheets, and whether anything from the building machine can end up in it.
+
+## Where to leave it
+
+Write **`full-report.md`** into this directory, which already exists:
+
+```
+/tmp/tmp.isY5DrTm5h/legs/gpt-5.6-sol
+```
+
+It is outside the tree you are reading on purpose: the other leg must not be able to read yours.
+Write nothing into the tree you are reviewing, and leave it exactly as you found it — no fixes, no
+formatting, no scratch files. A leg that dirties the tree costs the runner a cleanup it cannot
+distinguish from a real change.
+
+If part of this is something your harness cannot do, **do the review anyway, still write
+`full-report.md`**, and say plainly at the top what you could not run. A leg that degrades and says
+so is evidence. A leg that produces nothing is a failed pass, and it will be treated as one.
+
+## What a finding must carry
+
+- **A `file:line`.** The rollup deduplicates across two legs that share no vocabulary; a location is
+  what makes two descriptions of one bug recognisable as one bug.
+- **A severity you would defend.** The other leg's severity for the same finding will be put beside
+  yours, and a disagreement is reported rather than averaged.
+- **A one-line reproduction** — the message, the provider answer, the relay frame or the stored
+  record that produces the effect. "Unvalidated data reaches the DOM" is a category; "a
+  `wc_sessionSettle` whose metadata `name` is `<img onerror=…>` is set as markup at
+  `index.ts:NN`" is a finding.
+
+State the severity scale you used.
+
+## What this leg is not
+
+It does not fix anything. No edit to the code, a test or the build. Triage and repair are a separate
+step, and a finding is worth more untouched than it is worth quietly fixed.
+
+It also does not rank the project. No summary posture, no score, no "overall the code is sound" —
+the rollup decides what the two legs together mean.
+codex
+I’ll write only the requested report and leave the reviewed tree unchanged.
+exec
+/bin/bash -lc "printenv BETTERLEAKS_CONFIG || true
+rg --files -g 'src/core/bytes.ts' -g 'src/core/cipher.ts' -g 'src/core/emitter.ts' -g 'src/core/envelope.ts' -g 'src/core/jwt.ts' -g 'src/core/link.ts' -g 'src/core/ports.ts' -g 'src/core/qr.ts' -g 'src/core/wallet.ts' -g 'src/adapters/clock/system.ts' -g 'src/adapters/crypto/webcrypto.ts' -g 'src/adapters/socket/websocket.ts' -g 'src/adapters/store/local.ts' -g 'src/adapters/store/memory.ts' -g 'src/adapters/wallets/eip6963.ts' -g 'src/index.ts' -g 'src/widgets/index.ts' -g 'src/widgets/css.ts' -g 'src/widgets/themes/dev.css' -g 'src/widgets/themes/light.css' -g 'tools/build.ts' -g 'tsconfig.lib.json'
+wc -l src/core/bytes.ts src/core/cipher.ts src/core/emitter.ts src/core/envelope.ts src/core/jwt.ts src/core/link.ts src/core/ports.ts src/core/qr.ts src/core/wallet.ts src/adapters/clock/system.ts src/adapters/crypto/webcrypto.ts src/adapters/socket/websocket.ts src/adapters/store/local.ts src/adapters/store/memory.ts src/adapters/wallets/eip6963.ts src/index.ts src/widgets/index.ts src/widgets/css.ts src/widgets/themes/dev.css src/widgets/themes/light.css tools/build.ts tsconfig.lib.json" in /tmp/tmp.isY5DrTm5h/blind
+ succeeded in 0ms:
+src/core/bytes.ts
+src/core/cipher.ts
+src/core/emitter.ts
+src/core/envelope.ts
+src/core/jwt.ts
+src/core/link.ts
+src/core/ports.ts
+src/core/qr.ts
+src/core/wallet.ts
+src/adapters/clock/system.ts
+src/adapters/crypto/webcrypto.ts
+src/adapters/socket/websocket.ts
+src/adapters/store/local.ts
+src/adapters/store/memory.ts
+src/adapters/wallets/eip6963.ts
+src/index.ts
+src/widgets/index.ts
+src/widgets/css.ts
+src/widgets/themes/dev.css
+src/widgets/themes/light.css
+tools/build.ts
+tsconfig.lib.json
+   19 src/core/bytes.ts
+   55 src/core/cipher.ts
+   14 src/core/emitter.ts
+   16 src/core/envelope.ts
+   11 src/core/jwt.ts
+  527 src/core/link.ts
+   69 src/core/ports.ts
+   85 src/core/qr.ts
+  204 src/core/wallet.ts
+    8 src/adapters/clock/system.ts
+   39 src/adapters/crypto/webcrypto.ts
+    7 src/adapters/socket/websocket.ts
+    6 src/adapters/store/local.ts
+    7 src/adapters/store/memory.ts
+   26 src/adapters/wallets/eip6963.ts
+   26 src/index.ts
+  206 src/widgets/index.ts
+   17 src/widgets/css.ts
+   15 src/widgets/themes/dev.css
+   15 src/widgets/themes/light.css
+   70 tools/build.ts
+    6 tsconfig.lib.json
+ 1448 total
+
+exec
+/bin/bash -lc 'nl -ba src/core/bytes.ts
+nl -ba src/core/cipher.ts
+nl -ba src/core/emitter.ts
+nl -ba src/core/envelope.ts
+nl -ba src/core/jwt.ts
+nl -ba src/core/ports.ts
+nl -ba src/core/qr.ts' in /tmp/tmp.isY5DrTm5h/blind
+ succeeded in 0ms:
+     1	import type { Bytes } from './ports.ts';
+     2	
+     3	export type { Bytes };
+     4	
+     5	export const te = new TextEncoder(), td = new TextDecoder();
+     6	export const hex = (b: Bytes): string => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+     7	export const unhex = (s: string): Bytes => Uint8Array.from(s.match(/../g) || [], x => parseInt(x, 16));
+     8	export const b64 = (b: Bytes): string => { let s = ''; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]!); return btoa(s); };
+     9	export const unb64 = (s: string): Bytes => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+    10	export const b64url = (b: Bytes): string => b64(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+    11	export const cat = (...a: Bytes[]): Bytes => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let p = 0; for (const x of a) { o.set(x, p); p += x.length; } return o; };
+    12	
+    13	const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+    14	export function base58(b: Bytes): string {
+    15	  let n = 0n, s = ''; for (const x of b) n = (n << 8n) | BigInt(x);
+    16	  while (n > 0n) { s = B58[Number(n % 58n)] + s; n /= 58n; }
+    17	  for (const x of b) { if (x) break; s = '1' + s; }
+    18	  return s;
+    19	}
+     1	// ChaCha20-Poly1305 (RFC 8439) with no associated data. WebCrypto does not have it.
+     2	import { type Bytes, cat } from './bytes.ts';
+     3	
+     4	const rotl = (v: number, n: number) => (v << n) | (v >>> (32 - n));
+     5	function block(key: Bytes, nonce: Bytes, counter: number): Bytes {
+     6	  const kv = new DataView(key.buffer, key.byteOffset, 32), nv = new DataView(nonce.buffer, nonce.byteOffset, 12);
+     7	  const s = new Uint32Array(16);
+     8	  s[0] = 0x61707865; s[1] = 0x3320646e; s[2] = 0x79622d32; s[3] = 0x6b206574;
+     9	  for (let i = 0; i < 8; i++) s[4 + i] = kv.getUint32(i * 4, true);
+    10	  s[12] = counter; for (let i = 0; i < 3; i++) s[13 + i] = nv.getUint32(i * 4, true);
+    11	  const x = s.slice();
+    12	  const qr = (a: number, b: number, c: number, d: number) => {
+    13	    x[a]! += x[b]!; x[d] = rotl(x[d]! ^ x[a]!, 16); x[c]! += x[d]!; x[b] = rotl(x[b]! ^ x[c]!, 12);
+    14	    x[a]! += x[b]!; x[d] = rotl(x[d]! ^ x[a]!, 8); x[c]! += x[d]!; x[b] = rotl(x[b]! ^ x[c]!, 7);
+    15	  };
+    16	  for (let i = 0; i < 10; i++) { qr(0, 4, 8, 12); qr(1, 5, 9, 13); qr(2, 6, 10, 14); qr(3, 7, 11, 15); qr(0, 5, 10, 15); qr(1, 6, 11, 12); qr(2, 7, 8, 13); qr(3, 4, 9, 14); }
+    17	  const out = new Uint8Array(64), ov = new DataView(out.buffer);
+    18	  for (let i = 0; i < 16; i++) ov.setUint32(i * 4, (x[i]! + s[i]!) >>> 0, true);
+    19	  return out;
+    20	}
+    21	function xor(key: Bytes, nonce: Bytes, data: Bytes): Bytes {
+    22	  const out = new Uint8Array(data.length);
+    23	  for (let i = 0, c = 1; i < data.length; i += 64, c++) { const k = block(key, nonce, c); for (let j = 0; j < 64 && i + j < data.length; j++) out[i + j] = data[i + j]! ^ k[j]!; }
+    24	  return out;
+    25	}
+    26	function poly1305(key: Bytes, msg: Bytes): Bytes {
+    27	  const le = (b: Bytes) => { let v = 0n; for (let i = b.length - 1; i >= 0; i--) v = (v << 8n) | BigInt(b[i]!); return v; };
+    28	  const r = le(key.subarray(0, 16)) & 0x0ffffffc0ffffffc0ffffffc0fffffffn, s = le(key.subarray(16, 32)), P = (1n << 130n) - 5n;
+    29	  let a = 0n;
+    30	  for (let i = 0; i < msg.length; i += 16) { const c = msg.subarray(i, i + 16); a = ((a + le(c) + (1n << BigInt(8 * c.length))) * r) % P; }
+    31	  a = (a + s) & ((1n << 128n) - 1n);
+    32	  const out = new Uint8Array(16); for (let i = 0; i < 16; i++) { out[i] = Number(a & 0xffn); a >>= 8n; }
+    33	  return out;
+    34	}
+    35	function tag(key: Bytes, nonce: Bytes, ct: Bytes): Bytes {
+    36	  const lens = new Uint8Array(16); new DataView(lens.buffer).setUint32(8, ct.length, true);
+    37	  return poly1305(block(key, nonce, 0).subarray(0, 32), cat(ct, new Uint8Array((16 - ct.length % 16) % 16), lens));
+    38	}
+    39	
+    40	/* Past this the length no longer fits the 32 bits the tag is given below, long before the block counter would wrap. */
+    41	const MAX = 0xffffffff;
+    42	
+    43	/* A short key or nonce that is a view into a larger buffer would otherwise be read past its end. */
+    44	const sized = (key: Bytes, nonce: Bytes) => { if (key.length !== 32 || nonce.length !== 12) throw new Error('bad key or nonce'); };
+    45	export function seal(key: Bytes, nonce: Bytes, plain: Bytes): Bytes { sized(key, nonce); if (plain.length > MAX) throw new Error('too long'); const ct = xor(key, nonce, plain); return cat(ct, tag(key, nonce, ct)); }
+    46	
+    47	/** Throws on a message too short to carry a tag, and on a tag that does not match. */
+    48	export function open(key: Bytes, nonce: Bytes, sealed: Bytes): Bytes {
+    49	  if (sealed.length < 16) throw new Error('short message');
+    50	  sized(key, nonce); if (sealed.length > MAX + 16) throw new Error('too long');
+    51	  const ct = sealed.subarray(0, sealed.length - 16), want = sealed.subarray(sealed.length - 16), got = tag(key, nonce, ct);
+    52	  let d = 0; for (let i = 0; i < 16; i++) d |= want[i]! ^ got[i]!;
+    53	  if (d) throw new Error('bad tag');
+    54	  return xor(key, nonce, ct);
+    55	}
+     1	export interface Emitter<E> {
+     2	  on<K extends keyof E>(name: K, f: (v: E[K]) => void): void;
+     3	  /** An event whose value is `void` is emitted with the name alone. */
+     4	  emit<K extends keyof E>(name: K, ...v: E[K] extends void ? [] : [v: E[K]]): void;
+     5	}
+     6	
+     7	export function createEmitter<E>(): Emitter<E> {
+     8	  const listeners: { [K in keyof E]?: ((v: never) => void)[] } = {};
+     9	  return {
+    10	    on(name, f) { (listeners[name] ??= []).push(f); },
+    11	    /* A listener that throws stops neither the others nor the caller; its error is left for the page to see, unhandled. */
+    12	    emit(name: keyof E, v?: unknown) { (listeners[name] || []).forEach(f => { try { f(v as never); } catch (e) { Promise.reject(e); } }); },
+    13	  };
+    14	}
+     1	// The protocol's type-0 envelope: one zero byte, the nonce, the sealed JSON, as base64. Nothing this
+     2	// client reads comes in another type, and the type byte is not sealed, so any other is refused
+     3	// rather than read past: a relabelled copy would otherwise open as a new message.
+     4	import { b64, type Bytes, cat, td, te, unb64, unhex } from './bytes.ts';
+     5	import { open, seal } from './cipher.ts';
+     6	
+     7	/** `iv` is twelve fresh random bytes; one is never used twice under a key. */
+     8	export function encode(symKey: string, obj: unknown, iv: Bytes): string {
+     9	  return b64(cat(new Uint8Array([0]), iv, seal(unhex(symKey), iv, te.encode(JSON.stringify(obj)))));
+    10	}
+    11	
+    12	export function decode(symKey: string, text: string): unknown {
+    13	  const b = unb64(text);
+    14	  if (b[0] !== 0) throw new Error('not a type 0 envelope');
+    15	  return JSON.parse(td.decode(open(unhex(symKey), b.subarray(1, 13), b.subarray(13))));
+    16	}
+     1	import { b64url, base58, cat, hex, te, unb64 } from './bytes.ts';
+     2	import type { Clock, Cryptography, Keypair, Random } from './ports.ts';
+     3	
+     4	/** The relay's sign-in: a one-day JWT signed by the client's relay key, which it names as a
+     5	    did:key. The relay knows a client by that key and never hands a client its own messages back,
+     6	    so the key is kept across loads; a new one on every load would get them. */
+     7	export async function relayJwt(rk: Keypair, aud: string, clock: Clock, crypto: Cryptography, random: Random): Promise<string> {
+     8	  const iat = Math.floor(clock.now() / 1000), part = (o: unknown) => b64url(te.encode(JSON.stringify(o)));
+     9	  const body = part({ alg: 'EdDSA', typ: 'JWT' }) + '.' + part({ iss: 'did:key:z' + base58(cat(new Uint8Array([0xed, 0x01]), unb64(rk.pub))), sub: hex(random(32)), aud, iat, exp: iat + 86400 });
+    10	  return body + '.' + b64url(await crypto.sign(rk.priv, te.encode(body)));
+    11	}
+     1	// Everything the library reaches outside itself for.
+     2	/* Here and not with the helpers in bytes.ts, so that a consumer's compiler reading these
+     3	   declarations never meets that module's globals. */
+     4	export type Bytes = Uint8Array<ArrayBuffer>;
+     5	
+     6	/** One string that outlives a reload: the pairing in flight, the session, the requests still open. */
+     7	export interface Store {
+     8	  get(): string | null;
+     9	  set(value: string): void;
+    10	}
+    11	
+    12	/** One connection to the relay. The shape is the part of a browser's WebSocket the client uses. */
+    13	export interface Socket {
+    14	  readonly readyState: number;
+    15	  send(text: string): void;
+    16	  close(): void;
+    17	  onopen: (() => void) | null;
+    18	  onmessage: ((e: { data: unknown }) => void) | null;
+    19	  onerror: (() => void) | null;
+    20	  onclose: ((e?: { reason?: string }) => void) | null;
+    21	}
+    22	
+    23	export type Transport = (url: string) => Socket;
+    24	
+    25	/** Time: `now` is milliseconds since the epoch, and `after` runs `f` once, `ms` later. */
+    26	export interface Clock {
+    27	  now(): number;
+    28	  after(ms: number, f: () => void): void;
+    29	}
+    30	
+    31	/** `n` bytes nobody can guess: keys, nonces and the sign-in's subject are made of them. */
+    32	export type Random = (n: number) => Bytes;
+    33	
+    34	/** `pub` is hex for an agreement key and base64 for a signing key; `priv` is base64 PKCS#8, so a
+    35	    pair survives being written to the store. */
+    36	export interface Keypair { pub: string; priv: string }
+    37	
+    38	/** The primitives the relay path needs that a page cannot be assumed to have: X25519, Ed25519,
+    39	    HKDF and SHA-256. The envelope's ChaCha20-Poly1305 is not here; the core carries its own. */
+    40	export interface Cryptography {
+    41	  /** Whether this adapter has X25519 and Ed25519 here. Asked before anything else is. */
+    42	  available(): Promise<boolean>;
+    43	  sha256(data: Bytes): Promise<Bytes>;
+    44	  agreementKey(): Promise<Keypair>;
+    45	  /** What two X25519 keys agree on, through HKDF-SHA256 with no salt and no info, as hex. */
+    46	  sessionKey(priv: string, peerPub: string): Promise<string>;
+    47	  signingKey(): Promise<Keypair>;
+    48	  /** An Ed25519 signature. */
+    49	  sign(priv: string, data: Bytes): Promise<Bytes>;
+    50	}
+    51	
+    52	/** A wallet's EIP-1193 provider, as far as the library uses it. */
+    53	export interface Provider {
+    54	  request(a: { method: string; params?: unknown }): Promise<unknown>;
+    55	  on?(event: string, f: (v: unknown) => void): void;
+    56	}
+    57	
+    58	export interface BrowserWallet {
+    59	  id: string;
+    60	  name: string;
+    61	  icon: string | null;
+    62	  provider: Provider;
+    63	}
+    64	
+    65	/** The wallets the browser itself carries. More may arrive after the first `list()`. */
+    66	export interface WalletSource {
+    67	  list(): BrowserWallet[];
+    68	  watch(changed: () => void): void;
+    69	}
+     1	/* A QR code for a short text, enough for a pairing link (about 190 bytes): byte mode, error
+     2	   correction L, versions 1 to 13, one fixed mask. A fixed mask is valid, since the code says which
+     3	   one it used; choosing the best of the eight by the standard's penalty score is left out. */
+     4	
+     5	/* Per version at level L: error-correction codewords per block, then the data codewords of each block. */
+     6	const BLOCKS: number[][] = [[], [7, 19], [10, 34], [15, 55], [20, 80], [26, 108], [18, 68, 68], [20, 78, 78], [24, 97, 97], [30, 116, 116],
+     7	  [18, 68, 68, 69, 69], [20, 81, 81, 81, 81], [24, 92, 92, 93, 93], [26, 107, 107, 107, 107]];
+     8	const ALIGN: number[][] = [[], [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50], [6, 30, 54], [6, 32, 58], [6, 34, 62]];
+     9	
+    10	const EXP = new Uint8Array(512), LOG = new Uint8Array(256);
+    11	for (let i = 0, x = 1; i < 255; i++) { EXP[i] = EXP[i + 255] = x; LOG[x] = i; x <<= 1; if (x & 256) x ^= 0x11d; }
+    12	const mul = (a: number, b: number): number => (a && b ? EXP[LOG[a]! + LOG[b]!]! : 0);
+    13	function remainder(data: number[], n: number): number[] {
+    14	  let gen = [1];
+    15	  for (let i = 0; i < n; i++) { const next: number[] = new Array(gen.length + 1).fill(0); gen.forEach((g, j) => { next[j]! ^= g; next[j + 1]! ^= mul(g, EXP[i]!); }); gen = next; }
+    16	  const rem: number[] = new Array(n).fill(0);
+    17	  for (const d of data) { const f = d ^ rem.shift()!; rem.push(0); for (let j = 0; j < n; j++) rem[j]! ^= mul(gen[j + 1]!, f); }
+    18	  return rem;
+    19	}
+    20	
+    21	/** The code for `text` as `{ size, dark(x, y) }`. Throws when the text is too long for version 13. */
+    22	export interface Code { size: number; dark(x: number, y: number): boolean }
+    23	
+    24	export function qr(text: string): Code {
+    25	  const bytes = new TextEncoder().encode(text);
+    26	  let v = 1; const room = (n: number) => { const d = BLOCKS[n]!.slice(1).reduce((a, b) => a + b, 0); return Math.floor((d * 8 - 4 - (n < 10 ? 8 : 16)) / 8); };
+    27	  while (v <= 13 && room(v) < bytes.length) v++;
+    28	  if (v > 13) throw new Error('too long for a code');
+    29	  const [ec, ...sizes] = BLOCKS[v] as [number, ...number[]], total = sizes.reduce((a, b) => a + b, 0);
+    30	
+    31	  const bits: number[] = []; const put = (val: number, n: number) => { for (let i = n - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+    32	  put(4, 4); put(bytes.length, v < 10 ? 8 : 16); bytes.forEach(b => put(b, 8));
+    33	  put(0, Math.min(4, total * 8 - bits.length)); while (bits.length % 8) bits.push(0);
+    34	  const data: number[] = []; for (let i = 0; i < bits.length; i += 8) data.push(parseInt(bits.slice(i, i + 8).join(''), 2));
+    35	  for (let pad = 0xec; data.length < total; pad ^= 0xec ^ 0x11) data.push(pad);
+    36	
+    37	  const blocks: number[][] = [], eccs: number[][] = []; let at = 0;
+    38	  for (const n of sizes) { const b = data.slice(at, at + n); at += n; blocks.push(b); eccs.push(remainder(b, ec)); }
+    39	  const stream: number[] = [];
+    40	  for (let i = 0; i < Math.max(...sizes); i++) for (const b of blocks) if (i < b.length) stream.push(b[i]!);
+    41	  for (let i = 0; i < ec; i++) for (const e of eccs) stream.push(e[i]!);
+    42	
+    43	  const size = v * 4 + 17, m = new Uint8Array(size * size), fn = new Uint8Array(size * size);
+    44	  const set = (x: number, y: number, on: unknown) => { if (x < 0 || y < 0 || x >= size || y >= size) return; m[y * size + x] = on ? 1 : 0; fn[y * size + x] = 1; };
+    45	  for (let i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    46	  for (const [cx, cy] of [[3, 3], [size - 4, 3], [3, size - 4]] as [number, number][])
+    47	    for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) { const d = Math.max(Math.abs(dx), Math.abs(dy)); set(cx + dx, cy + dy, d !== 2 && d !== 4); }
+    48	  const al = ALIGN[v]!;
+    49	  for (const cx of al) for (const cy of al) {
+    50	    if ((cx === 6 && cy === 6) || (cx === 6 && cy === size - 7) || (cx === size - 7 && cy === 6)) continue;
+    51	    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(cx + dx, cy + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+    52	  }
+    53	  /* Format: level L (01) and mask 0, with its BCH code, written twice. */
+    54	  { const d = 1 << 3; let r = d; for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
+    55	    const f = ((d << 10) | r) ^ 0x5412, bit = (i: number) => (f >>> i) & 1;
+    56	    for (let i = 0; i <= 5; i++) set(8, i, bit(i));
+    57	    set(8, 7, bit(6)); set(8, 8, bit(7)); set(7, 8, bit(8));
+    58	    for (let i = 9; i < 15; i++) set(14 - i, 8, bit(i));
+    59	    for (let i = 0; i < 8; i++) set(size - 1 - i, 8, bit(i));
+    60	    for (let i = 8; i < 15; i++) set(8, size - 15 + i, bit(i));
+    61	    set(8, size - 8, 1); }
+    62	  if (v >= 7) { let r = v; for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1f25);
+    63	    const f = (v << 12) | r;
+    64	    for (let i = 0; i < 18; i++) { const a = size - 11 + (i % 3), b = Math.floor(i / 3), on = (f >>> i) & 1; set(a, b, on); set(b, a, on); } }
+    65	
+    66	  let i = 0;
+    67	  for (let right = size - 1; right >= 1; right -= 2) {
+    68	    if (right === 6) right = 5;
+    69	    for (let vert = 0; vert < size; vert++) for (let j = 0; j < 2; j++) {
+    70	      const x = right - j, y = ((right + 1) & 2) === 0 ? size - 1 - vert : vert;
+    71	      if (fn[y * size + x]) continue;
+    72	      const on = i < stream.length * 8 ? (stream[i >>> 3]! >>> (7 - (i & 7))) & 1 : 0; i++;
+    73	      m[y * size + x] = on ^ ((x + y) % 2 === 0 ? 1 : 0);
+    74	    }
+    75	  }
+    76	  return { size, dark: (x, y) => m[y * size + x] === 1 };
+    77	}
+    78	
+    79	/** The same code as an SVG document's text, with the quiet margin the standard asks for. */
+    80	export function qrSvg(text: string): string {
+    81	  const c = qr(text), q = 4; let d = '';
+    82	  for (let y = 0; y < c.size; y++) for (let x = 0; x < c.size; x++) if (c.dark(x, y)) d += 'M' + (x + q) + ' ' + (y + q) + 'h1v1h-1z';
+    83	  const n = c.size + q * 2;
+    84	  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + n + ' ' + n + '" shape-rendering="crispEdges"><rect width="' + n + '" height="' + n + '" fill="#fff"/><path d="' + d + '" fill="#000"/></svg>';
+    85	}
+
+exec
+/bin/bash -lc "sed -n '1,180p' src/core/link.ts | nl -ba -v1
+sed -n '181,360p' src/core/link.ts | nl -ba -v181
+sed -n '361,527p' src/core/link.ts | nl -ba -v361" in /tmp/tmp.isY5DrTm5h/blind
+ succeeded in 0ms:
+     1	// A WalletConnect v2 dapp client: reach a wallet app from an ordinary page, read its accounts, ask
+     2	// it to sign or send. It speaks the relay's JSON-RPC over one socket and nothing else, so a page
+     3	// that uses it contacts the relay host only.
+     4	import { hex, unhex } from './bytes.ts';
+     5	import { createEmitter } from './emitter.ts';
+     6	import { decode, encode } from './envelope.ts';
+     7	import { relayJwt } from './jwt.ts';
+     8	import type { Clock, Cryptography, Keypair, Random, Socket, Store, Transport } from './ports.ts';
+     9	
+    10	/** What a wallet says about itself, or a dapp about itself to the wallet. A wallet's is untrusted:
+    11	    every string is whatever the peer sent, so a page shows it as text or sets it as an attribute,
+    12	    and never as markup. `url` is kept only as an https link and `icons` only as `safeIcon`
+    13	    does, so each may go in an `href` or a `src`. `redirect` keeps `native` only as a bare app
+    14	    scheme and `universal` only as https, and `wake()` is the only way to it. */
+    15	export interface Metadata {
+    16	  name?: string;
+    17	  description?: string;
+    18	  url?: string;
+    19	  icons?: string[];
+    20	  redirect?: { native?: string; universal?: string };
+    21	}
+    22	
+    23	export interface Session {
+    24	  /** The session's own chain's accounts first, then those the wallet approved on the page's other chains. */
+    25	  accounts: string[];
+    26	  chains: number[];
+    27	  chain: number;
+    28	  wallet: Metadata;
+    29	  expiry?: number | undefined;
+    30	}
+    31	
+    32	export interface Capabilities { relay: boolean }
+    33	
+    34	export interface Ask { method: string; params?: unknown; chain?: number | undefined }
+    35	
+    36	/** `id` is there so a page can match a `result` event after a reload. Only the relay gives one. */
+    37	export type Asked = Promise<unknown> & { id?: number };
+    38	
+    39	export type WalletError = Error & { code?: number | undefined };
+    40	
+    41	/** An answer that arrived with nobody waiting, because the page was reloaded under the wallet. */
+    42	export interface Late { id: number; method: string; result: unknown; error: WalletError | null }
+    43	
+    44	export interface LinkEvents {
+    45	  status: 'online' | 'offline';
+    46	  session: Session;
+    47	  accounts: string[];
+    48	  chain: number;
+    49	  disconnect: void;
+    50	  error: Error;
+    51	  result: Late;
+    52	  /** How many requests the wallet has yet to answer, each time that changes. */
+    53	  asking: number;
+    54	}
+    55	
+    56	export interface LinkOptions {
+    57	  projectId: string;
+    58	  metadata: Metadata;
+    59	  /** The first is the default. A relay session stays on these: a wallet that moves to another chain
+    60	      is not followed there, and a request for one names it in `chain`. */
+    61	  chains: number[];
+    62	  relayUrl?: string | undefined;
+    63	  methods?: string[] | undefined;
+    64	  retryMs?: number | undefined;
+    65	  /** How long the relay has to open a connection or answer a call, in milliseconds. Default 15000. */
+    66	  relayMs?: number | undefined;
+    67	}
+    68	
+    69	export interface LinkPorts { store: Store; transport: Transport; clock: Clock; crypto: Cryptography; random: Random }
+    70	
+    71	export interface WalletLink {
+    72	  on<K extends keyof LinkEvents>(name: K, f: (v: LinkEvents[K]) => void): void;
+    73	  session(): Session | null;
+    74	  /** What this browser can do, to be read before offering it: `relay` is false where the
+    75	      cryptography the relay needs is missing, and `connect()` would be refused. */
+    76	  capabilities(): Promise<Capabilities>;
+    77	  /** Picks up whatever a reload interrupted. Call once at load and again when the page becomes
+    78	      visible; resolves to the session, or null. */
+    79	  resume(): Promise<Session | null>;
+    80	  /** Starts a pairing. `uri` is what the wallet is given; `approval` settles when it answers. */
+    81	  connect(): Promise<{ uri: string; approval: Promise<Session> }>;
+    82	  /** The link of a pairing that was offered and is neither answered nor out of time, or null. It
+    83	      outlives a reload, which a phone's browser may do while its user is in the wallet. */
+    84	  pairing(): string | null;
+    85	  /** One link per well-known wallet that hands it the pairing; the last is the bare `wc:` URI. */
+    86	  links(uri: string): { name: string; href: string }[];
+    87	  /** Where to send the user so the wallet comes to the front for an approval, if it said. The
+    88	      wallet's app scheme comes before its https link, which for Trust opens a website (#20). */
+    89	  wake(): string | null;
+    90	  /** How many requests the wallet has yet to answer: when it is not 0, `wake()` leads to something to approve. */
+    91	  asking(): number;
+    92	  request(q: Ask): Asked;
+    93	  /** Moves the session to another of the page's chains the wallet approved. The wallet is not
+    94	      asked: each request names its chain. */
+    95	  switch(chain: number): Promise<void>;
+    96	  /** Ends the session, and withdraws a pairing still on offer. */
+    97	  disconnect(): Promise<void>;
+    98	  /** Stops this client without ending the session: the stored record still resumes it. */
+    99	  close(): void;
+   100	}
+   101	
+   102	interface Namespaces { eip155?: { accounts?: string[] } }
+   103	interface Pairing { id: number; topic: string; key: string; priv: string; pub: string; expiry: number; sent?: boolean; session?: { topic: string; key: string } }
+   104	interface Record_ { topic: string; key: string; settled: boolean; done?: number[]; last?: { [kind: string]: number }; expiry?: number; namespaces?: Namespaces; peer?: Metadata; chain?: number; accounts?: string[] }
+   105	interface State { rk: Keypair | null; pending: Pairing | null; session: Record_ | null; reqs: { [id: string]: string } }
+   106	/* A decrypted message. The topic's key authenticates it, which says only that the peer sent it:
+   107	   whoever scanned the code is the peer. What is kept from it goes through the checks below. */
+   108	interface Wire { id: number; method?: string; params?: any; result?: any; error?: { code?: number; message?: string } }
+   109	interface Waiter { resolve(v: unknown): void; reject(e: Error): void }
+   110	
+   111	/* Wallet-to-dapp requests this client answers, with the tag and lifetime of each answer. Anything
+   112	   else arriving as a request is ignored, which is also how its own messages are dropped when a
+   113	   relay hands them back. */
+   114	const INBOUND: { [method: string]: [tag: number, ttl: number] } = { wc_sessionSettle: [1103, 300], wc_sessionUpdate: [1105, 86400], wc_sessionExtend: [1107, 86400], wc_sessionEvent: [1111, 300], wc_sessionDelete: [1113, 86400], wc_sessionPing: [1115, 86400] };
+   115	const METHODS = ['eth_sendTransaction', 'personal_sign', 'eth_signTypedData_v4', 'wallet_switchEthereumChain', 'wallet_addEthereumChain'];
+   116	/* Trust by its app scheme: its https link opens its website, not the app (#20). No Coinbase Wallet: it takes a pairing by neither its camera nor its link (#19). */
+   117	const WALLETS = [
+   118	  ['MetaMask', 'https://metamask.app.link/wc?uri='], ['Trust', 'trust://wc?uri='],
+   119	  ['Rainbow', 'https://rnbwapp.com/wc?uri='], ['Any wallet', ''],
+   120	] as const;
+   121	
+   122	const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+   123	export const ACCOUNT = /^0x[0-9a-f]{40}$/i;
+   124	const UNSAFE = /^(javascript|data|vbscript|blob|file)$/i;
+   125	/* An account as CAIP-10 on an EVM chain, or null. */
+   126	const caip = (v: unknown): [chain: number, account: string] | null => { const m = /^eip155:([1-9]\d{0,14}):(0x[0-9a-f]{40})$/i.exec(String(v)); return m ? [Number(m[1]), m[2]!] : null; };
+   127	/* An icon the page may put in an `img`: fetched over https from a host of its own, or an image
+   128	   carried in the link itself, which is the only form EIP-6963 allows a browser wallet. */
+   129	export const safeIcon = (v: unknown): v is string => /^(https:\/\/[^\s"'<>\\/@?#]+([/?#]|$)|data:image\/)/i.test(str(v) || '');
+   130	/* Where `wake()` may send the visitor, at the moment they expect an approval: a wallet app by its
+   131	   bare scheme, `name://` and nothing the app would act on after it, or an https link (#59 F5). */
+   132	const appLink = (v: unknown) => { const u = str(v) || '', m = /^([a-z][a-z0-9+.-]*):\/\/$/i.exec(u); return m && !UNSAFE.test(m[1]!) && !/^(https?|wss?|ftp)$/i.test(m[1]!) ? u : undefined; };
+   133	/* An https link with a host of its own: `https:/path` is the page's own origin to a browser, and a
+   134	   name before an `@` only hides the host after it. */
+   135	const webLink = (v: unknown) => { const u = str(v) || ''; return /^https:\/\/[^\s"'<>\\/@?#]+([/?#][^\s"'<>\\]*)?$/i.test(u) ? u : undefined; };
+   136	const metadata = (v: any): Metadata => {
+   137	  const m: Metadata = {}, r = (v && v.redirect) || {}, name = str(v && v.name), description = str(v && v.description), url = webLink(v && v.url), native = appLink(r.native), universal = webLink(r.universal);
+   138	  if (name) m.name = name; if (description) m.description = description; if (url) m.url = url;
+   139	  if (v && Array.isArray(v.icons)) m.icons = v.icons.filter(safeIcon);
+   140	  if (native || universal) m.redirect = { ...(native && { native }), ...(universal && { universal }) };
+   141	  return m;
+   142	};
+   143	const namespaces = (v: any): Namespaces => ({ eip155: { accounts: (v && v.eip155 && Array.isArray(v.eip155.accounts) ? v.eip155.accounts : []).filter(caip) } });
+   144	const expiry = (v: unknown): number | undefined => (Number.isSafeInteger(v) ? v as number : undefined);
+   145	const HEX = /^[0-9a-f]{64}$/, B64 = /^[A-Za-z0-9+/]{40,200}={0,2}$/, WEEK = 604800;
+   146	/* The stored record is read back from a place other scripts and older versions also write. One
+   147	   that is not the shape this client writes is no record, rather than a state to run from. */
+   148	const stored = (text: string | null): State | null => {
+   149	  let v: any; try { v = JSON.parse(text || ''); } catch { return null; }
+   150	  const keyed = (r: any) => !r || (HEX.test(r.topic) && HEX.test(r.key));
+   151	  return v && typeof v == 'object' && v.reqs && typeof v.reqs == 'object' && keyed(v.pending) && keyed(v.pending && v.pending.session) && keyed(v.session)
+   152	    && (!v.pending || (Number.isSafeInteger(v.pending.id) && Number.isSafeInteger(v.pending.expiry) && typeof v.pending.priv == 'string'))
+   153	    && (!v.session || !v.session.settled || (Number.isSafeInteger(v.session.chain) && Number.isSafeInteger(v.session.expiry)))
+   154	    && (!v.session || !v.session.done || (Array.isArray(v.session.done) && v.session.done.length <= 50 && v.session.done.every(Number.isSafeInteger)))
+   155	    && (!v.session || v.session.last === undefined || (v.session.last && typeof v.session.last == 'object' && Object.values(v.session.last).every(Number.isSafeInteger)))
+   156	    /* An unsettled session is only ever the far end of a pairing still waiting. */
+   157	    && (!v.session || v.session.settled || !!v.pending)
+   158	    && !Array.isArray(v.reqs) && Object.keys(v.reqs).length <= 50 && Object.entries(v.reqs).every(([id, m]) => /^[1-9]\d{0,15}$/.test(id) && Number.isSafeInteger(+id) && typeof m == 'string')
+   159	    && (!v.rk || (B64.test(v.rk.pub) && B64.test(v.rk.priv))) ? { rk: v.rk || null, pending: v.pending || null, session: v.session && kept(v.session), reqs: v.reqs } : null;
+   160	};
+   161	/* What a session shows goes through the checks it passed on the wire again, since the record may
+   162	   have been written by something else; the page's chains are checked where they are known. */
+   163	const kept = (s: any): Record_ => {
+   164	  const k = { ...s, namespaces: namespaces(s.namespaces), peer: metadata(s.peer) }, a = (Array.isArray(s.accounts) ? s.accounts : []).filter((a: unknown) => typeof a == 'string' && ACCOUNT.test(a));
+   165	  /* With none left, the session's accounts are its namespaces' again, as on the wire. */
+   166	  if (a.length) k.accounts = a; else delete k.accounts;
+   167	  return k;
+   168	};
+   169	
+   170	const fail = (message: unknown, fallback: string, code?: unknown): WalletError => Object.assign(new Error(str(message) || fallback), { code: Number.isSafeInteger(code) ? code as number : undefined });
+   171	
+   172	/** A dapp's connection to one wallet over the relay. `createWalletLink` in `src/index.ts` is this
+   173	    with a browser's adapters filled in. */
+   174	export function composeWalletLink(o: LinkOptions, { store, transport, clock, crypto, random }: LinkPorts): WalletLink {
+   175	  const relayUrl = o.relayUrl || 'wss://relay.walletconnect.org';
+   176	  const { on, emit } = createEmitter<LinkEvents>();
+   177	  /* Everything that has to outlive a reload, because a phone may reload the page while the wallet
+   178	     app is in front: the proposal in flight, the session, and the ids of requests still open. */
+   179	  /* A store that cannot be read is an empty one, and one that cannot be written loses the record,
+   180	     not the page's answers or events: every change is told whatever the store does (`save`). */
+   181	  const st: State = (() => { try { return stored(store.get()); } catch { return null; } })() || { rk: null, pending: null, session: null, reqs: {} };
+   182	  /* Nor does a stored pairing outlive its five minutes from now. */
+   183	  if (st.pending) st.pending.expiry = Math.min(st.pending.expiry, Math.floor(clock.now() / 1000) + 300);
+   184	  { const s = st.session; if (s && s.settled && !(o.chains.includes(s.chain!) && s.namespaces!.eip155!.accounts!.some(a => caip(a)![0] === s.chain))) st.session = null;
+   185	    /* No session outlives the protocol's week from now, whoever wrote it. */
+   186	    else if (s && s.settled) s.expiry = Math.min(s.expiry!, Math.floor(clock.now() / 1000) + WEEK); }
+   187	  /* A closed client writes nothing: a newer one may own the record now. */
+   188	  const save = () => { if (closed) return; try { store.set(JSON.stringify(st)); } catch (e) { emit('error', e as Error); } };
+   189	
+   190	  let ws: Socket | null = null, opening: Promise<void> | null = null, quits = 0, rid = 0, seq = 0, closed = false, retrying = false, delay = 0, taking = 0, badLen = 0;
+   191	  const early: Wire[] = [];
+   192	  const wait = o.relayMs || 15000;
+   193	  const calls = new Map<string, Waiter>(), waits = new Map<number, Waiter>(), seen = new Set<string>(), bad = new Set<string>();
+   194	  let approval: { resolve(s: Session): void; reject(e: Error): void } | null = null;
+   195	
+   196	  const keys = () => { const k: { [topic: string]: string } = {}; if (st.pending) k[st.pending.topic] = st.pending.key; if (st.session) k[st.session.topic] = st.session.key; return k; };
+   197	  const asked = (chain: number) => o.chains.includes(chain);
+   198	  const payloadId = () => clock.now() * 1000 + (seq++ % 1000);
+   199	  const secs = () => Math.floor(clock.now() / 1000);
+   200	  const pairing = () => { const p = st.pending; return p && p.sent && !p.session && p.expiry > secs() ? 'wc:' + p.topic + '@2?expiryTimestamp=' + p.expiry + '&relay-protocol=irn&symKey=' + p.key : null; };
+   201	  /* A request's id starts with the time it was made, and the wallet is given 300 s for it. */
+   202	  const fresh = (id: number | string) => Math.floor(+id / 1000) > clock.now() - 300000;
+   203	  const asking = () => Object.keys(st.reqs).filter(fresh).length, told = () => emit('asking', asking());
+   204	
+   205	  /* Said once, in plain words, wherever the relay is about to be used: a pairing, a resumed session. */
+   206	  const able = async () => { if (!await crypto.available()) throw new Error('this browser cannot reach a wallet by relay'); };
+   207	
+   208	  function rpc(method: string, params: unknown): Promise<unknown> {
+   209	    return new Promise((resolve, reject) => {
+   210	      /* Within 2^53, so the counter is not lost to rounding and two calls in one millisecond differ. */
+   211	      const id = String(clock.now() * 1000 + (rid++ % 1000)), sock = ws!; calls.set(id, { resolve, reject }); sock.send(JSON.stringify({ id, jsonrpc: '2.0', method, params }));
+   212	      /* A relay that takes a call and never answers it is hung up on, so the next call opens afresh. */
+   213	      clock.after(wait, () => { if (calls.delete(id)) { reject(new Error('the relay did not answer')); sock.close(); } });
+   214	    });
+   215	  }
+   216	  /* One loop reopens the socket while there is a session or somebody waits on the wallet, slower
+   217	     each time until the wallet is heard from again. A phone drops the socket while the wallet app is in front, and
+   218	     the relay hands over what it held. */
+   219	  const wanted = () => !closed && (waits.size > 0 || !!live() || !!(st.pending && st.pending.expiry > secs()));
+   220	  /* Nobody needs the relay now, so it is not kept listening to this visitor. */
+   221	  const idle = () => { if (!wanted() && ws) ws.close(); };
+   222	  function again(): void {
+   223	    if (retrying || !wanted()) return;
+   224	    retrying = true; delay = Math.min(delay * 2 || o.retryMs || 1000, 30000);
+   225	    clock.after(delay, () => { retrying = false; if (wanted()) online().catch(again); });
+   226	  }
+   227	  /** One open socket, subscribed to every topic there is a key for. Opening again after a drop is
+   228	      how a page catches up: the relay holds what was published while nobody was listening. */
+   229	  function online(): Promise<void> {
+   230	    if (closed) return Promise.reject(new Error('this client was closed'));
+   231	    if (ws && ws.readyState === 1) return Promise.resolve();
+   232	    if (opening) return opening;
+   233	    let held: any[] = [];
+   234	    opening = (async () => {
+   235	      await able();
+   236	      if (!st.rk) { st.rk = await crypto.signingKey(); save(); }
+   237	      /* A stored key that cannot sign is replaced, not kept failing every opening. */
+   238	      const jwt = await relayJwt(st.rk, relayUrl, clock, crypto, random).catch(async () => { st.rk = await crypto.signingKey(); save(); return relayJwt(st.rk, relayUrl, clock, crypto, random); });
+   239	      const sock = transport(relayUrl + '/?auth=' + jwt + '&projectId=' + encodeURIComponent(o.projectId) + '&ua=' + encodeURIComponent('wc-2/js-2.26.1/browser/walletlink'));
+   240	      await new Promise<void>((resolve, reject) => {
+   241	        sock.onopen = resolve; sock.onerror = () => reject(new Error('relay unreachable')); sock.onclose = e => reject(new Error('relay refused the connection' + (e && e.reason ? ': ' + e.reason : '')));
+   242	        clock.after(wait, () => { if (sock.readyState !== 1) { reject(new Error('relay unreachable')); sock.close(); } });
+   243	      });
+   244	      /* Closed while it opened: the socket is not kept. */
+   245	      if (closed) { sock.close(); throw new Error('this client was closed'); }
+   246	      ws = sock;
+   247	      /* The relay is not trusted either: a frame that is not what the protocol says is dropped, and
+   248	         one past 2 MiB, room for a fetch's few held messages, is not read at all. */
+   249	      sock.onmessage = e => { if (typeof e.data != 'string' || e.data.length > 2097152) return; try { inbound(JSON.parse(e.data), sock); } catch (x) { emit('error', x as Error); } };
+   250	      sock.onclose = () => {
+   251	        /* A socket already replaced has nothing of the live one's to fail. */
+   252	        if (ws !== sock) return;
+   253	        ws = null; calls.forEach(c => c.reject(new Error('relay connection lost'))); calls.clear(); emit('status', 'offline');
+   254	        again();
+   255	      };
+   256	      const topics = Object.keys(keys());
+   257	      if (topics.length) {
+   258	        /* A socket that could not subscribe would hear nothing: it is closed, so the loop opens another. */
+   259	        await rpc('irn_batchSubscribe', { topics }).catch(e => { sock.close(); throw e; });
+   260	        /* Nor one that could not say what it held: the loop opens another and asks again. */
+   261	        const got = await rpc('irn_batchFetchMessages', { topics }).catch(e => { sock.close(); throw e; }) as { messages?: unknown } | null;
+   262	        held = got && Array.isArray(got.messages) ? got.messages : [];
+   263	      }
+   264	      emit('status', 'online');
+   265	    })().finally(() => { opening = null; });
+   266	    /* A socket that never opened is tried again too, while somebody needs it. */
+   267	    opening.catch(() => again());
+   268	    /* What the relay held is handed over only once the opening is over: handling it may publish,
+   269	       and a publish that found the opening still under way would wait on itself. One held message
+   270	       the client cannot read must not stop the rest. */
+   271	    return opening.then(async () => { for (const m of held.splice(0)) await message(m && m.topic, m && m.message).catch(e => emit('error', e)); });
+   272	  }
+   273	  async function publish(topic: string, obj: unknown, tagNo: number, ttl: number, prompt?: boolean): Promise<void> {
+   274	    /* The key is taken first: what is being sent may be the last word on a topic about to be forgotten. */
+   275	    const key = keys()[topic]; if (!key) throw new Error('a new pairing was started');
+   276	    await online();
+   277	    await rpc('irn_publish', { topic, message: encode(key, obj, random(12)), ttl, prompt: !!prompt, tag: tagNo });
+   278	  }
+   279	
+   280	  function inbound(p: any, sock: Socket): void {
+   281	    if (p.method === 'irn_subscription') {
+   282	      sock.send(JSON.stringify({ id: p.id, jsonrpc: '2.0', result: true }));
+   283	      message(p.params.data.topic, p.params.data.message).catch(e => emit('error', e));
+   284	    } else if (calls.has(String(p.id))) {
+   285	      const c = calls.get(String(p.id))!; calls.delete(String(p.id));
+   286	      /* Built from text only: an error the relay shaped to throw would leave the call unsettled. */
+   287	      if (p.error) c.reject(fail(p.error.message, 'relay error')); else c.resolve(p.result);
+   288	    }
+   289	  }
+   290	
+   291	  async function message(topic: string, text: string): Promise<void> {
+   292	    const key = keys()[topic]; if (!key) return;
+   293	    /* A relay may deliver a message twice, once live and once from the fetch after a reconnect. */
+   294	    /* A message is as long as its frame allows: a large answer to a read is still an answer. */
+   295	    if (typeof text != 'string') return;
+   296	    const mark = topic.slice(0, 8) + text.slice(-24); if (seen.has(mark)) return;
+   297	    /* One that failed is not authenticated again when the relay repeats it, nor reported again. It
+   298	       is known by its whole text, so a corrupted copy marks nothing a genuine one shares; the
+   299	       newest of them up to 2 MiB in all. */
+   300	    if (bad.has(text)) return;
+   301	    let m: Wire; try { m = decode(key, text) as Wire; } catch (e) { bad.add(text); badLen += text.length; for (const x of bad) { if (badLen <= 2097152) break; bad.delete(x); badLen -= x.length; } emit('error', e as Error); return; }
+   302	    /* Remembered only once it has proved to be the wallet's, and only the newest few hundred. */
+   303	    seen.add(mark); if (seen.size > 500) seen.delete(seen.values().next().value!);
+   304	    delay = 0;
+   305	    /* An id is a number, which is also what keeps one from naming something every object has. */
+   306	    if (!Number.isSafeInteger(m.id)) return;
+   307	    if (m.method) return request(topic, m);
+   308	    if (st.pending && topic === st.pending.topic && m.id === st.pending.id) return proposed(m);
+   309	    if (st.session && topic === st.session.topic && st.reqs[m.id]) {
+   310	      const method = st.reqs[m.id]!; delete st.reqs[m.id]; save(); told();
+   311	      const w = waits.get(m.id); waits.delete(m.id);
+   312	      const err = m.error ? fail(m.error.message, 'the wallet refused', m.error.code) : null;
+   313	      if (w) { if (err) w.reject(err); else w.resolve(m.result); }
+   314	      /* With no waiter the page was reloaded, or gave up at five minutes, while the wallet had the
+   315	         request: a sent transaction is still sent, so the answer is an event and the page decides. */
+   316	      else emit('result', { id: m.id, method, result: m.result, error: err });
+   317	    }
+   318	  }
+   319	
+   320	  /** The wallet's answer to the proposal: its public key, which fixes the session's key and topic. */
+   321	  async function proposed(m: Wire): Promise<void> {
+   322	    const p = st.pending!;
+   323	    /* The wallet's first answer stands, marked before anything is awaited: a refusal after its key
+   324	       was taken, or a second answer arriving with the first, is not one. A garbled answer is none. */
+   325	    if (p.session || taking === p.id || p.expiry < secs()) return;
+   326	    const theirs = str(m.result && m.result.responderPublicKey);
+   327	    if (!m.error && (!theirs || !/^[0-9a-f]{64}$/.test(theirs))) return;
+   328	    taking = p.id;
+   329	    if (m.error) { st.pending = null; save(); settle(null, fail(m.error.message, 'the wallet declined', m.error.code)); return idle(); }
+   330	    /* A key the agreement refuses is no answer either, so the mark is taken back. */
+   331	    let key: string, topic: string;
+   332	    try { key = await crypto.sessionKey(p.priv, theirs!); topic = hex(await crypto.sha256(unhex(key))); } catch (e) { taking = 0; throw e; }
+   333	    /* A pairing replaced or withdrawn while the key was worked out has nobody waiting for its session. */
+   334	    if (st.pending !== p) return;
+   335	    p.session = { topic, key }; save();
+   336	    /* The settle request arrives on the session's topic, which only now has a name. */
+   337	    st.session = { topic, key, settled: false }; save();
+   338	    await online(); await rpc('irn_subscribe', { topic });
+   339	  }
+   340	
+   341	  async function request(topic: string, m: Wire): Promise<void> {
+   342	    const spec = INBOUND[m.method!]; if (!spec || !st.session || topic !== st.session.topic) return;
+   343	    const s = st.session, q = m.params || {}, reply = () => publish(topic, { id: m.id, jsonrpc: '2.0', result: true }, spec[0], spec[1]);
+   344	    /* The relay keeps what it carried and may hand an old message over again after a reload, when
+   345	       the filter in memory is empty. Each request is acted on once: its id is kept with the
+   346	       session, the newest fifty, and one older than all of those is not new either. */
+   347	    const done = s.done ||= [];
+   348	    /* Answered again, but not acted on again: the wallet may not have had the first answer. */
+   349	    if (done.includes(m.id) || (done.length > 49 && m.id < Math.min(...done))) return reply().catch(() => {});
+   350	    const settling = m.method === 'wc_sessionSettle';
+   351	    /* One settle, first. A request the relay hands over before it is held, a few, and taken after it. */
+   352	    if (settling && s.settled) return;
+   353	    if (!settling && !s.settled) { if (early.length < 8 && !early.some(e => e.id === m.id)) early.push(m); return; }
+   354	    done.push(m.id); if (done.length > 50) done.splice(done.indexOf(Math.min(...done)), 1);
+   355	    /* An update or an event older than the last one of its kind applied is answered and not
+   356	       applied: the relay chooses the order it delivers in, and the wallet's ids carry the order it
+   357	       sent in. The accounts and the chain are each kept by their own last id, so a newer message about one
+   358	       never drops an older one about the other. */
+   359	    const ev = q.event && q.event.name, kind = m.method === 'wc_sessionUpdate' || ev === 'accountsChanged' ? 'accounts' : ev === 'chainChanged' ? 'chain' : '', last = s.last ||= {};
+   360	    if (kind && m.id < (last[kind] || 0)) { save(); return reply(); }
+   361	    if (kind) last[kind] = m.id;
+   362	    /* An update moves the chain too, so an older `chainChanged` cannot move it back. */
+   363	    if (m.method === 'wc_sessionUpdate') last['chain'] = Math.max(last['chain'] || 0, m.id);
+   364	    if (settling) {
+   365	      /* The page's own order picks the chain requests name by default, not the wallet's. */
+   366	      const e = expiry(q.expiry), n = namespaces(q.namespaces), have = n.eip155!.accounts!.map(a => caip(a)![0]), chain = o.chains.find(c => have.includes(c));
+   367	      /* A session with nobody in it, on none of the page's chains, or with no end, is refused whole. */
+   368	      const late = !st.pending || st.pending.expiry < secs();
+   369	      if (late || !chain || !e || e <= secs()) { bye(s); st.session = st.pending = null; early.length = 0; save(); settle(null, new Error(late ? 'the pairing expired' : 'the wallet approved no account on this page\'s chains')); return idle(); }
+   370	      Object.assign(s, { settled: true, expiry: Math.min(e, secs() + WEEK), namespaces: n, peer: metadata(q.controller && q.controller.metadata), chain });
+   371	      /* The page is told before the answer goes out, so a relay that fails it cannot leave the approval waiting. */
+   372	      /* A store that refuses the record does not stop the wallet being answered. */
+   373	      st.pending = null; ends(s); settle(view()); save();
+   374	      for (const x of early.splice(0)) await request(topic, x).catch(e => emit('error', e));
+   375	      await reply();
+   376	    } else if (m.method === 'wc_sessionUpdate') {
+   377	      /* An update naming no valid account is ignored, unanswered: applying it would leave a session with nobody in it. */
+   378	      const n = namespaces(q.namespaces), have = n.eip155!.accounts!.map(a => caip(a)![0]), chain = have.includes(s.chain!) ? s.chain : o.chains.find(c => have.includes(c));
+   379	      /* An update that keeps none of the page's chains would leave requests nowhere to go: ignored too. */
+   380	      if (!chain) return;
+   381	      /* The newest valid list wins, whichever message carried it: an older `accountsChanged` no longer shadows this. */
+   382	      /* Both are in place before either is announced, so a listener never sees one without the other. */
+   383	      const moved = chain !== s.chain;
+   384	      s.namespaces = n; delete s.accounts; s.chain = chain; save(); emit('accounts', accountsOf(s));
+   385	      if (moved) emit('chain', chain);
+   386	      await reply();
+   387	    }
+   388	    /* Only later, and never past the protocol's week from now. */
+   389	    else if (m.method === 'wc_sessionExtend') { const e = expiry(q.expiry); if (e && e > s.expiry!) { s.expiry = Math.min(e, secs() + WEEK); ends(s); } save(); await reply(); }
+   390	    else if (m.method === 'wc_sessionPing') await reply();
+   391	    else if (m.method === 'wc_sessionEvent') {
+   392	      const ev = q.event || {}, chain = Number.isSafeInteger(ev.data) || /^(0x[0-9a-f]{1,13}|\d{1,15})$/i.test(str(ev.data) || '') ? Number(ev.data) : 0;
+   393	      /* MetaMask adds the network it is on to every session and announces it at once, asked for or
+   394	         not. Following it would send a testnet page's transactions to mainnet. */
+   395	      /* A list an `accountsChanged` gave was for the chain the wallet left, unless it came after the move. */
+   396	      if (ev.name === 'chainChanged' && asked(chain) && chainsOf(s).includes(chain)) move(s, chain, m.id > (last['accounts'] || 0));
+   397	      if (ev.name === 'accountsChanged') {
+   398	        /* For the session's own chain only: as CAIP-10 on it, or bare when the event names it. */
+   399	        const here = /^eip155:(\d{1,15})$/.exec(str(q.chainId) || ''), bare = !!here && Number(here[1]) === s.chain;
+   400	        const a = (Array.isArray(ev.data) ? ev.data : []).map((a: unknown) => { const c = caip(a); return c ? (c[0] === s.chain ? c[1] : '') : bare ? String(a) : ''; }).filter((a: string) => ACCOUNT.test(a)); if (a.length) { s.accounts = a; save(); emit('accounts', accountsOf(s)); } }
+   401	      save(); await reply();
+   402	    } else if (m.method === 'wc_sessionDelete') { const r = reply().catch(() => {}); drop(); await r; idle(); }
+   403	  }
+   404	  function settle(session: Session | null, err?: Error): void { const a = approval; approval = null; if (a) { if (err) a.reject(err); else a.resolve(session!); } if (session) emit('session', session); else if (err) emit('error', err); }
+   405	  const bye = (s: Record_) => publish(s.topic, { id: payloadId(), jsonrpc: '2.0', method: 'wc_sessionDelete', params: { code: 6000, message: 'User disconnected.' } }, 1112, 86400).catch(() => {});
+   406	  /* A session ends at its expiry by a timer, so reading it never changes it. A timer left over from before an extension finds the session not yet due. */
+   407	  const over = (s: Record_) => s.expiry! <= secs();
+   408	  const timed = new WeakMap<Record_, number>();
+   409	  const ends = (s: Record_) => { if (timed.get(s) === s.expiry) return; timed.set(s, s.expiry!); clock.after(Math.min(Math.max(0, s.expiry! - secs()) * 1000 + 1000, 2147483647), () => { if (timed.get(s) === s.expiry) timed.delete(s); if (st.session === s) { if (over(s)) { drop(); idle(); } else ends(s); } }); };
+   410	  /* A move of chain can put another account first, and then that is announced too. */
+   411	  function move(s: Record_, chain: number, page?: boolean): void {
+   412	    if (s.chain === chain) return;
+   413	    /* The list an `accountsChanged` gave was for the chain the wallet was on: where the page moves
+   414	       on its own, the namespaces say again who is there. */
+   415	    const was = accountsOf(s).join(); s.chain = chain; if (page) delete s.accounts; save(); emit('chain', chain);
+   416	    if (accountsOf(s).join() !== was) emit('accounts', accountsOf(s));
+   417	  }
+   418	  function drop(): void { st.session = null; st.reqs = {}; early.length = 0; save(); waits.forEach(w => w.reject(new Error('the wallet disconnected'))); waits.clear(); emit('disconnect'); }
+   419	
+   420	  /* Read through the check again, since a record may have been stored before there was one. */
+   421	  const eip = (s: Record_) => ((s.namespaces && s.namespaces.eip155 && s.namespaces.eip155.accounts) || []).map(caip).filter(a => !!a);
+   422	  /* The session's own chain's accounts first, and only those on the page's chains. */
+   423	  const accountsOf = (s: Record_) => s.accounts ? [...s.accounts] : [...new Set(eip(s).filter(a => asked(a[0])).sort((a, b) => +(b[0] === s.chain) - +(a[0] === s.chain)).map(a => a[1]))];
+   424	  /* Only the page's chains: one the wallet added on its own can be neither switched to nor asked on. */
+   425	  const chainsOf = (s: Record_) => [...new Set(eip(s).map(a => a[0]).filter(asked))];
+   426	  const live = () => { const s = st.session; return s && s.settled && !over(s) ? s : null; };
+   427	  /* A copy throughout: the page may sort or edit what it is given without touching the session. */
+   428	  const view = (): Session | null => { const s = live(); return s ? JSON.parse(JSON.stringify({ accounts: accountsOf(s), chains: chainsOf(s), chain: s.chain!, wallet: s.peer || {}, expiry: s.expiry })) : null; };
+   429	
+   430	  return {
+   431	    on,
+   432	    session: view,
+   433	    capabilities: async () => ({ relay: await crypto.available() }),
+   434	    async resume() {
+   435	      const s = st.session;
+   436	      /* A pairing that expired while the page was away takes the session it was waiting on with it. */
+   437	      const lapsed = !!st.pending && st.pending.expiry < secs();
+   438	      if (lapsed) { st.pending = null; if (s && !s.settled) st.session = null; }
+   439	      /* One that ended while the page slept ends as the timer would have ended it, and says so. */
+   440	      if (s && s.settled) { if (over(s)) drop(); else ends(s); }
+   441	      if (!st.session) st.reqs = {};
+   442	      save();
+   443	      /* Its timer, which a phone may have held back, no longer matches: whoever waits is told here. */
+   444	      if (lapsed) settle(null, new Error('the pairing expired'));
+   445	      if (st.session || st.pending) await online(); else idle();
+   446	      return view();
+   447	    },
+   448	    async connect() {
+   449	      /* A disconnect while the keys are made withdraws this pairing before it exists. */
+   450	      const q = quits;
+   451	      await able();
+   452	      const key = hex(random(32)), topic = hex(await crypto.sha256(unhex(key))), kp = await crypto.agreementKey(), id = payloadId();
+   453	      const expiry = secs() + 300;
+   454	      if (q !== quits) throw new Error('the pairing was withdrawn');
+   455	      /* Whoever was waiting on the pairing or the session this one replaces is told so. */
+   456	      const was = approval; approval = null; if (was) was.reject(new Error('a new pairing was started')); waits.forEach(w => w.reject(new Error('the wallet disconnected'))); waits.clear();
+   457	      /* A session this pairing replaces is ended with its wallet, and the page is told, as by `disconnect()`. */
+   458	      const ended = live(); if (ended) bye(ended);
+   459	      st.pending = { id, topic, key, priv: kp.priv, pub: kp.pub, expiry }; st.session = null; st.reqs = {}; early.length = 0; save();
+   460	      if (ended) emit('disconnect');
+   461	      const done = new Promise<Session>((resolve, reject) => { approval = { resolve, reject }; });
+   462	      done.catch(() => {});
+   463	      clock.after(300000, () => { if (st.pending && st.pending.id === id) { st.pending = null; if (st.session && !st.session.settled) st.session = null; save(); settle(null, new Error('the pairing expired')); idle(); } });
+   464	      try {
+   465	        await online(); await rpc('irn_subscribe', { topic });
+   466	        if (!st.pending || st.pending.id !== id) throw new Error('a new pairing was started');
+   467	        const chains = o.chains.map(c => 'eip155:' + c);
+   468	        await publish(topic, { id, jsonrpc: '2.0', method: 'wc_sessionPropose', params: {
+   469	          requiredNamespaces: {}, optionalNamespaces: { eip155: { chains, methods: o.methods || METHODS, events: ['chainChanged', 'accountsChanged'] } },
+   470	          relays: [{ protocol: 'irn' }], proposer: { publicKey: kp.pub, metadata: o.metadata }, expiryTimestamp: expiry, pairingTopic: topic,
+   471	        } }, 1100, 300, true);
+   472	        if (!st.pending || st.pending.id !== id) throw new Error('a new pairing was started');
+   473	      } catch (e) {
+   474	        /* A pairing that was never offered is withdrawn now, not reported again when it expires. */
+   475	        if (st.pending && st.pending.id === id) { st.pending = null; save(); approval = null; }
+   476	        throw e;
+   477	      }
+   478	      /* Only a proposal the relay took is one a wallet can answer. */
+   479	      if (st.pending && st.pending.id === id) { st.pending.sent = true; save(); }
+   480	      return { uri: pairing()!, approval: done };
+   481	    },
+   482	    pairing,
+   483	    links: uri => WALLETS.map(([name, base]) => ({ name, href: base ? base + encodeURIComponent(uri) : uri })),
+   484	    wake() { const r = (st.session && st.session.peer && st.session.peer.redirect) || {}; return appLink(r.native) || webLink(r.universal) || null; },
+   485	    asking,
+   486	    request({ method, params, chain }) {
+   487	      const s = live(); if (!s) return Promise.reject(new Error('no wallet connected'));
+   488	      if (chain !== undefined && !(asked(chain) && chainsOf(s).includes(chain))) return Promise.reject(new Error('the wallet has not approved chain ' + chain));
+   489	      /* Kept past its five minutes, so a late answer still arrives as `result`; only the newest fifty. */
+   490	      const id = payloadId();
+   491	      /* Read now, as the page passed it, and refused now if it cannot be sent at all. */
+   492	      let body: unknown; try { body = JSON.parse(JSON.stringify({ id, jsonrpc: '2.0', method: 'wc_sessionRequest', params: { request: { method, params, expiryTimestamp: secs() + 300 }, chainId: 'eip155:' + (chain === undefined ? s.chain : chain) } })); } catch (e) { return Promise.reject(e); }
+   493	      const ids = Object.keys(st.reqs); st.reqs[id] = method;
+   494	      if (ids.length > 49) delete st.reqs[ids.sort((a, b) => +a - +b)[0]!];
+   495	      save(); told();
+   496	      const p = new Promise((resolve, reject) => waits.set(id, { resolve, reject }));
+   497	      /* A publish can fail after the relay took the message, so the id stays for a late answer; one
+   498	         that failed before it was sent is forgotten. */
+   499	      let sent = false;
+   500	      /* One the page was already told had failed is not sent late: the page may have asked again. */
+   501	      online().then(() => { if (!waits.has(id)) throw new Error('the wallet did not answer'); sent = true; return publish(s.topic, body, 1108, 300, true); }).catch(e => gone(e, sent));
+   502	      /* The wallet was given five minutes; so is whoever waits on it. */
+   503	      const gone = (e: Error, keep?: boolean) => { const w = waits.get(id); waits.delete(id); if (!keep) delete st.reqs[id]; save(); told(); if (w) w.reject(e); };
+   504	      /* The waiter is told at five minutes; the id stays, and `asking()` stops counting it. */
+   505	      clock.after(300000, () => gone(new Error('the wallet did not answer'), true));
+   506	      return Object.assign(p, { id });
+   507	    },
+   508	    async switch(chain) {
+   509	      const s = live(); if (!s) throw new Error('no wallet connected');
+   510	      if (!asked(chain) || !chainsOf(s).includes(chain)) throw new Error('the wallet has not approved chain ' + chain);
+   511	      /* A `chainChanged` no newer than what the wallet has already been heard to say cannot undo this. */
+   512	      const last = s.last ||= {}; last['chain'] = Math.max(last['chain'] || 0, ...(s.done || []));
+   513	      move(s, chain, true);
+   514	    },
+   515	    close() { closed = true; if (ws) ws.close(); },
+   516	    async disconnect() {
+   517	      quits++;
+   518	      /* A pairing still on offer goes too: its link stops being worth anything to whoever holds it. */
+   519	      if (st.pending) { st.pending = null; save(); const a = approval; approval = null; if (a) a.reject(new Error('the pairing was withdrawn')); }
+   520	      /* Forgotten at once, and the wallet told after: a tab closed meanwhile does not bring it back.
+   521	         `bye` takes the key before `drop` forgets it. */
+   522	      const s = st.session;
+   523	      if (s) { const told = bye(s); drop(); await told; }
+   524	      idle();
+   525	    },
+   526	  };
+   527	}
+
+exec
+/bin/bash -lc "sed -n '220,340p' src/core/link.ts | nl -ba -v220" in /tmp/tmp.isY5DrTm5h/blind
+ succeeded in 0ms:
+   220	  /* Nobody needs the relay now, so it is not kept listening to this visitor. */
+   221	  const idle = () => { if (!wanted() && ws) ws.close(); };
+   222	  function again(): void {
+   223	    if (retrying || !wanted()) return;
+   224	    retrying = true; delay = Math.min(delay * 2 || o.retryMs || 1000, 30000);
+   225	    clock.after(delay, () => { retrying = false; if (wanted()) online().catch(again); });
+   226	  }
+   227	  /** One open socket, subscribed to every topic there is a key for. Opening again after a drop is
+   228	      how a page catches up: the relay holds what was published while nobody was listening. */
+   229	  function online(): Promise<void> {
+   230	    if (closed) return Promise.reject(new Error('this client was closed'));
+   231	    if (ws && ws.readyState === 1) return Promise.resolve();
+   232	    if (opening) return opening;
+   233	    let held: any[] = [];
+   234	    opening = (async () => {
+   235	      await able();
+   236	      if (!st.rk) { st.rk = await crypto.signingKey(); save(); }
+   237	      /* A stored key that cannot sign is replaced, not kept failing every opening. */
+   238	      const jwt = await relayJwt(st.rk, relayUrl, clock, crypto, random).catch(async () => { st.rk = await crypto.signingKey(); save(); return relayJwt(st.rk, relayUrl, clock, crypto, random); });
+   239	      const sock = transport(relayUrl + '/?auth=' + jwt + '&projectId=' + encodeURIComponent(o.projectId) + '&ua=' + encodeURIComponent('wc-2/js-2.26.1/browser/walletlink'));
+   240	      await new Promise<void>((resolve, reject) => {
+   241	        sock.onopen = resolve; sock.onerror = () => reject(new Error('relay unreachable')); sock.onclose = e => reject(new Error('relay refused the connection' + (e && e.reason ? ': ' + e.reason : '')));
+   242	        clock.after(wait, () => { if (sock.readyState !== 1) { reject(new Error('relay unreachable')); sock.close(); } });
+   243	      });
+   244	      /* Closed while it opened: the socket is not kept. */
+   245	      if (closed) { sock.close(); throw new Error('this client was closed'); }
+   246	      ws = sock;
+   247	      /* The relay is not trusted either: a frame that is not what the protocol says is dropped, and
+   248	         one past 2 MiB, room for a fetch's few held messages, is not read at all. */
+   249	      sock.onmessage = e => { if (typeof e.data != 'string' || e.data.length > 2097152) return; try { inbound(JSON.parse(e.data), sock); } catch (x) { emit('error', x as Error); } };
+   250	      sock.onclose = () => {
+   251	        /* A socket already replaced has nothing of the live one's to fail. */
+   252	        if (ws !== sock) return;
+   253	        ws = null; calls.forEach(c => c.reject(new Error('relay connection lost'))); calls.clear(); emit('status', 'offline');
+   254	        again();
+   255	      };
+   256	      const topics = Object.keys(keys());
+   257	      if (topics.length) {
+   258	        /* A socket that could not subscribe would hear nothing: it is closed, so the loop opens another. */
+   259	        await rpc('irn_batchSubscribe', { topics }).catch(e => { sock.close(); throw e; });
+   260	        /* Nor one that could not say what it held: the loop opens another and asks again. */
+   261	        const got = await rpc('irn_batchFetchMessages', { topics }).catch(e => { sock.close(); throw e; }) as { messages?: unknown } | null;
+   262	        held = got && Array.isArray(got.messages) ? got.messages : [];
+   263	      }
+   264	      emit('status', 'online');
+   265	    })().finally(() => { opening = null; });
+   266	    /* A socket that never opened is tried again too, while somebody needs it. */
+   267	    opening.catch(() => again());
+   268	    /* What the relay held is handed over only once the opening is over: handling it may publish,
+   269	       and a publish that found the opening still under way would wait on itself. One held message
+   270	       the client cannot read must not stop the rest. */
+   271	    return opening.then(async () => { for (const m of held.splice(0)) await message(m && m.topic, m && m.message).catch(e => emit('error', e)); });
+   272	  }
+   273	  async function publish(topic: string, obj: unknown, tagNo: number, ttl: number, prompt?: boolean): Promise<void> {
+   274	    /* The key is taken first: what is being sent may be the last word on a topic about to be forgotten. */
+   275	    const key = keys()[topic]; if (!key) throw new Error('a new pairing was started');
+   276	    await online();
+   277	    await rpc('irn_publish', { topic, message: encode(key, obj, random(12)), ttl, prompt: !!prompt, tag: tagNo });
+   278	  }
+   279	
+   280	  function inbound(p: any, sock: Socket): void {
+   281	    if (p.method === 'irn_subscription') {
+   282	      sock.send(JSON.stringify({ id: p.id, jsonrpc: '2.0', result: true }));
+   283	      message(p.params.data.topic, p.params.data.message).catch(e => emit('error', e));
+   284	    } else if (calls.has(String(p.id))) {
+   285	      const c = calls.get(String(p.id))!; calls.delete(String(p.id));
+   286	      /* Built from text only: an error the relay shaped to throw would leave the call unsettled. */
+   287	      if (p.error) c.reject(fail(p.error.message, 'relay error')); else c.resolve(p.result);
+   288	    }
+   289	  }
+   290	
+   291	  async function message(topic: string, text: string): Promise<void> {
+   292	    const key = keys()[topic]; if (!key) return;
+   293	    /* A relay may deliver a message twice, once live and once from the fetch after a reconnect. */
+   294	    /* A message is as long as its frame allows: a large answer to a read is still an answer. */
+   295	    if (typeof text != 'string') return;
+   296	    const mark = topic.slice(0, 8) + text.slice(-24); if (seen.has(mark)) return;
+   297	    /* One that failed is not authenticated again when the relay repeats it, nor reported again. It
+   298	       is known by its whole text, so a corrupted copy marks nothing a genuine one shares; the
+   299	       newest of them up to 2 MiB in all. */
+   300	    if (bad.has(text)) return;
+   301	    let m: Wire; try { m = decode(key, text) as Wire; } catch (e) { bad.add(text); badLen += text.length; for (const x of bad) { if (badLen <= 2097152) break; bad.delete(x); badLen -= x.length; } emit('error', e as Error); return; }
+   302	    /* Remembered only once it has proved to be the wallet's, and only the newest few hundred. */
+   303	    seen.add(mark); if (seen.size > 500) seen.delete(seen.values().next().value!);
+   304	    delay = 0;
+   305	    /* An id is a number, which is also what keeps one from naming something every object has. */
+   306	    if (!Number.isSafeInteger(m.id)) return;
+   307	    if (m.method) return request(topic, m);
+   308	    if (st.pending && topic === st.pending.topic && m.id === st.pending.id) return proposed(m);
+   309	    if (st.session && topic === st.session.topic && st.reqs[m.id]) {
+   310	      const method = st.reqs[m.id]!; delete st.reqs[m.id]; save(); told();
+   311	      const w = waits.get(m.id); waits.delete(m.id);
+   312	      const err = m.error ? fail(m.error.message, 'the wallet refused', m.error.code) : null;
+   313	      if (w) { if (err) w.reject(err); else w.resolve(m.result); }
+   314	      /* With no waiter the page was reloaded, or gave up at five minutes, while the wallet had the
+   315	         request: a sent transaction is still sent, so the answer is an event and the page decides. */
+   316	      else emit('result', { id: m.id, method, result: m.result, error: err });
+   317	    }
+   318	  }
+   319	
+   320	  /** The wallet's answer to the proposal: its public key, which fixes the session's key and topic. */
+   321	  async function proposed(m: Wire): Promise<void> {
+   322	    const p = st.pending!;
+   323	    /* The wallet's first answer stands, marked before anything is awaited: a refusal after its key
+   324	       was taken, or a second answer arriving with the first, is not one. A garbled answer is none. */
+   325	    if (p.session || taking === p.id || p.expiry < secs()) return;
+   326	    const theirs = str(m.result && m.result.responderPublicKey);
+   327	    if (!m.error && (!theirs || !/^[0-9a-f]{64}$/.test(theirs))) return;
+   328	    taking = p.id;
+   329	    if (m.error) { st.pending = null; save(); settle(null, fail(m.error.message, 'the wallet declined', m.error.code)); return idle(); }
+   330	    /* A key the agreement refuses is no answer either, so the mark is taken back. */
+   331	    let key: string, topic: string;
+   332	    try { key = await crypto.sessionKey(p.priv, theirs!); topic = hex(await crypto.sha256(unhex(key))); } catch (e) { taking = 0; throw e; }
+   333	    /* A pairing replaced or withdrawn while the key was worked out has nobody waiting for its session. */
+   334	    if (st.pending !== p) return;
+   335	    p.session = { topic, key }; save();
+   336	    /* The settle request arrives on the session's topic, which only now has a name. */
+   337	    st.session = { topic, key, settled: false }; save();
+   338	    await online(); await rpc('irn_subscribe', { topic });
+   339	  }
+   340	
+
+exec
+/bin/bash -lc 'nl -ba src/core/wallet.ts
+nl -ba src/adapters/clock/system.ts
+nl -ba src/adapters/crypto/webcrypto.ts
+nl -ba src/adapters/socket/websocket.ts
+nl -ba src/adapters/store/local.ts
+nl -ba src/adapters/store/memory.ts
+nl -ba src/adapters/wallets/eip6963.ts
+nl -ba src/index.ts' in /tmp/tmp.isY5DrTm5h/blind
+ succeeded in 0ms:
+     1	// One wallet, however it is reached: a wallet in the browser is used directly, any other through
+     2	// the relay, by a link on a phone or a code to scan on a desktop.
+     3	import { createEmitter, type Emitter } from './emitter.ts';
+     4	import { type Ask, type Asked, type Capabilities, ACCOUNT, composeWalletLink, type LinkEvents, type LinkOptions, type LinkPorts, type Session, type WalletLink } from './link.ts';
+     5	import type { BrowserWallet, Clock, WalletSource } from './ports.ts';
+     6	
+     7	export interface WalletInfo { id: string; name: string; icon: string | null }
+     8	
+     9	/* EIP-6963 gives a browser wallet's icon as a data URI, so one that would be fetched is not shown (#59 F20). */
+    10	const inline = (v: unknown): v is string => typeof v === 'string' && /^data:image\//i.test(v);
+    11	
+    12	export interface WalletEvents extends LinkEvents { wallets: WalletInfo[] }
+    13	
+    14	export interface WalletPorts extends LinkPorts { wallets: WalletSource }
+    15	
+    16	export interface Wallet {
+    17	  on<K extends keyof WalletEvents>(name: K, f: (v: WalletEvents[K]) => void): void;
+    18	  /** Wallets in this browser. More may arrive: listen for `wallets`. */
+    19	  wallets(): WalletInfo[];
+    20	  session(): Session | null;
+    21	  /** `relay` is false where only a wallet in the browser can be used. */
+    22	  capabilities(): Promise<Capabilities>;
+    23	  /** `'relay'`, a browser wallet's id, or null when nothing is connected. */
+    24	  via(): string | null;
+    25	  /** With a wallet's `id`, asks that wallet in the browser. With none, starts a relay pairing and
+    26	      also returns its `uri`, for links and for a code. `approval` settles either way. */
+    27	  connect(id?: string): Promise<{ uri?: string; approval: Promise<Session> }>;
+    28	  /** The link of a relay pairing still waiting for its wallet, or null. */
+    29	  pairing(): string | null;
+    30	  resume(): Promise<Session | null>;
+    31	  links: WalletLink['links'];
+    32	  wake(): string | null;
+    33	  /** How many requests a phone wallet has yet to answer. */
+    34	  asking(): number;
+    35	  request(q: Ask): Asked;
+    36	  /** Moves to another of the chains the page gave. A browser wallet is asked and may refuse; a
+    37	      relay session moves at once. The `chain` event says when it has happened. */
+    38	  switch(chain: number): Promise<void>;
+    39	  disconnect(): Promise<void>;
+    40	  close(): void;
+    41	}
+    42	
+    43	type Via = Pick<WalletLink, 'session' | 'wake' | 'asking' | 'request' | 'switch' | 'disconnect'>;
+    44	
+    45	/** A wallet the browser itself carries (an extension, or a wallet app's own browser), wrapped to
+    46	    look like a link. */
+    47	function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[], emit: Emitter<WalletEvents>['emit'], live: () => boolean, clock: Clock, forget: () => void) {
+    48	  let s: Session | null = null, wired = 0, heard: string[] | null = null, moved = 0;
+    49	  /* A locked wallet may never answer, so a question asked with no prompt has fifteen seconds and a
+    50	     prompt five minutes. A request is not cut short: its prompt stays open in the wallet, which may
+    51	     still sign or send, and an answer thrown away could be a transaction sent twice. */
+    52	  const within = <T>(p: Promise<T>, ms: number) => new Promise<T>((ok, no) => { clock.after(ms, () => no(new Error('the wallet did not answer'))); p.then(ok, no); });
+    53	  /* A provider that throws instead of rejecting is read as one that rejected. */
+    54	  const call = (q: { method: string; params?: unknown }): Promise<unknown> => { try { return Promise.resolve(provider.request(q)); } catch (e) { return Promise.reject(e); } };
+    55	  const ask = (method: string, ms = 15000) => within(call({ method }), ms);
+    56	  /* A chain as a number, or as the decimal or hex text wallets send, and nothing else coerced into one. */
+    57	  const num = (c: unknown) => (Number.isSafeInteger(c) || /^(0x[0-9a-f]{1,13}|\d{1,15})$/i.test(typeof c === 'string' ? c : '') ? Number(c) : 0);
+    58	  /* A provider is somebody else's code answering in the page, so what it says is checked as a
+    59	     relay wallet's is: an account is an address, a chain a positive whole number. */
+    60	  const addresses = (v: unknown): string[] => (Array.isArray(v) ? v : []).filter(a => typeof a === 'string' && ACCOUNT.test(a));
+    61	  const SWITCH = 'wallet_switchEthereumChain';
+    62	  /* The session shows the chain the wallet last said it is on: the wallet signs, so its word is all
+    63	     a page has. A browser wallet's request cannot name a chain, so off the page's chains it is asked
+    64	     to come back, once for each chain it goes to until it is back, and until then only a switch or
+    65	     an added chain passes (#51). A refusal is the wallet's answer: the page may ask again. */
+    66	  const away = new Set<number>();
+    67	  const move = (chain: number) => within(call({ method: SWITCH, params: [{ chainId: '0x' + chain.toString(16) }] }), 300000);
+    68	  const back = (chain: number) => { if (chains.includes(chain)) away.clear(); else if (!away.has(chain)) { away.add(chain); move(chains[0]!).catch(() => {}); } };
+    69	  const on = (c: unknown) => { const chain = num(c); if (!s || !live() || s.chain === chain || !Number.isSafeInteger(chain) || chain < 1) return; s.chain = chain; s.chains = [chain]; emit('chain', chain); back(chain); };
+    70	  /* `current` says whether this connect is still the newest: one overtaken commits nothing. */
+    71	  async function open(silent: boolean, current: () => boolean = () => true, commit = () => {}): Promise<Session | null> {
+    72	    /* Listening before asking, so a change the wallet reports while it is asked is not lost. */
+    73	    /* Each listener once, and marked only once it is added: a provider that threw is tried again. */
+    74	    if (provider.on) {
+    75	      /* An empty list is the wallet withdrawing every account; a list with nothing valid in it is ignored. */
+    76	      if (!(wired & 1)) { provider.on('accountsChanged', v => { const a = addresses(v); if (!Array.isArray(v) || (v.length && !a.length)) return; heard = a; if (!s || !live()) return; if (!a.length) { s = null; forget(); emit('disconnect'); } else { s.accounts = a; emit('accounts', [...a]); } }); wired |= 1; }
+    77	      if (!(wired & 2)) { provider.on('chainChanged', c => { moved = num(c); on(c); }); wired |= 2; }
+    78	    }
+    79	    heard = null; moved = 0;
+    80	    let accounts = addresses(await (silent ? ask('eth_accounts') : ask('eth_requestAccounts', 300000)));
+    81	    /* The answer is newer than what was heard while its prompt was open; what is heard after it is newer still. */
+    82	    heard = null; moved = 0;
+    83	    let chain = num(await ask('eth_chainId'));
+    84	    if (heard) accounts = heard; if (moved) chain = moved;
+    85	    if (!current()) throw new Error('another wallet was connected');
+    86	    /* A wallet that now gives no account has ended the session it had, and the page is told. */
+    87	    if (!accounts.length) { if (s && live()) { s = null; forget(); emit('disconnect'); } s = null; return null; }
+    88	    if (!Number.isSafeInteger(chain) || chain < 1) throw new Error('the wallet gave no chain');
+    89	    s = { accounts, chains: [chain], chain, wallet: { name, icons: inline(icon) ? [icon] : [] } };
+    90	    /* The record names the wallet in the same step, so an event that follows at once is heard. */
+    91	    commit();
+    92	    /* Only when the user asked to connect: a page that is merely loading raises no prompt. */
+    93	    if (!silent) { away.clear(); back(chain); }
+    94	    return copy();
+    95	  }
+    96	  /* The page gets a copy: the guard on requests reads this one. */
+    97	  const copy = () => s && { ...s, accounts: [...s.accounts], chains: [...s.chains] };
+    98	  return {
+    99	    open, session: copy, wake: () => null, asking: () => 0,
+   100	    /* A request that names a chain is refused unless the wallet is on it: sent anyway, it would be
+   101	       signed for whichever chain the wallet happens to be on. */
+   102	    request: ({ method, params, chain }: Ask): Asked => (!s ? Promise.reject(new Error('no wallet connected'))
+   103	      : !chains.includes(s.chain) && method !== SWITCH && method !== 'wallet_addEthereumChain' ? Promise.reject(new Error('the wallet is on chain ' + s.chain + ', which this page did not ask for'))
+   104	      : chain !== undefined && chain !== s.chain ? Promise.reject(new Error('the wallet is on chain ' + s.chain + ', not ' + chain))
+   105	      : call({ method, params })),
+   106	    /* A wallet with no `chainChanged` to send is asked where it ended up. */
+   107	    async switch(chain: number) {
+   108	      if (!s) throw new Error('no wallet connected');
+   109	      if (!chains.includes(chain)) throw new Error('this page did not ask for chain ' + chain);
+   110	      await move(chain); on(await ask('eth_chainId'));
+   111	    },
+   112	    /* An extension keeps the site connected until its permission is withdrawn. The page is told
+   113	       first and the wallet is not waited on: one that is locked may never answer, and one that
+   114	       cannot withdraw a permission refuses, and either way forgetting it is all there is. */
+   115	    async disconnect() {
+   116	      s = null; emit('disconnect');
+   117	      call({ method: 'wallet_revokePermissions', params: [{ eth_accounts: {} }] }).catch(() => {});
+   118	    },
+   119	  } satisfies Via & { open: unknown };
+   120	}
+   121	
+   122	/** The one object a page talks to. `createWallet` in `src/index.ts` is this with a browser's
+   123	    adapters filled in. */
+   124	export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: WalletPorts): Wallet {
+   125	  const rec: { via: string | null; wc: string | null } = { via: null, wc: null };
+   126	  /* Only the two fields, each only as text: anything else in the store is no record. */
+   127	  try { const v = JSON.parse(store.get() || '{}'); if (typeof v.via == 'string') rec.via = v.via; if (typeof v.wc == 'string') rec.wc = v.wc; } catch { /* a corrupt record is no record */ }
+   128	  const { on, emit } = createEmitter<WalletEvents>();
+   129	  /* A store that cannot be written loses the record, not the page's events: as in the relay client. */
+   130	  let shut = false;
+   131	  /* A closed wallet writes nothing, as the relay client does: a newer one may own the record now. */
+   132	  const save = () => { if (shut) return; try { store.set(JSON.stringify(rec)); } catch (e) { emit('error', e as Error); } };
+   133	  const relay = composeWalletLink(o, { ...rest, store: { get: () => rec.wc, set: v => { rec.wc = v; save(); } } });
+   134	  /* While a browser wallet is the way in, the relay has no say: a pairing shown and then left for
+   135	     an extension must not become the session when whoever holds its link settles it later. */
+   136	  const browser = () => !!rec.via && rec.via !== 'relay';
+   137	  for (const name of ['status', 'accounts', 'chain', 'asking', 'result', 'error'] as const) relay.on(name, v => { if (!browser()) emit(name, v as never); });
+   138	  /* A pairing may settle after a reload, when nobody holds its promise; the record still has to say
+   139	     which way the wallet is reached. */
+   140	  relay.on('session', v => { if (browser()) return void relay.disconnect().catch(() => {}); rec.via = 'relay'; save(); emit('session', v); });
+   141	  relay.on('disconnect', () => { if (browser()) return; if (rec.via) { rec.via = null; save(); } emit('disconnect'); });
+   142	
+   143	  /* One for each wallet, kept, because a provider's listeners cannot be taken off again; only the
+   144	     one the record names is listened to. */
+   145	  const made = new Map<string, ReturnType<typeof injectedLink>>();
+   146	  const link = (d: BrowserWallet) => made.get(d.id) || (made.set(d.id, injectedLink(d, o.chains, emit, () => rec.via === d.id, rest.clock, () => { rec.via = null; save(); })), made.get(d.id)!);
+   147	  let inj: ReturnType<typeof injectedLink> | null = null, resuming: Promise<Session | null> | null = null, attempt = 0;
+   148	  /* An id is also what the record names, so neither the relay's mark nor no id at all is a wallet's. */
+   149	  const known = () => wallets.list().filter(x => x.id && x.id !== 'relay');
+   150	  const list = (): WalletInfo[] => known().map(({ id, name, icon }) => ({ id, name, icon: inline(icon) ? icon : null }));
+   151	  const find = (id: string | null) => known().find(x => x.id === id);
+   152	  const active = (): Via | null => (rec.via === 'relay' ? relay : rec.via ? inj : null);
+   153	  wallets.watch(() => emit('wallets', list()));
+   154	  const session = () => { const a = active(); return a ? a.session() : null; };
+   155	
+   156	  return {
+   157	    on,
+   158	    wallets: list,
+   159	    session,
+   160	    capabilities: relay.capabilities,
+   161	    /* Named only while there is a session: a wallet that gave no account at the resume connects nothing. */
+   162	    via: () => (session() ? rec.via : null),
+   163	    async connect(id) {
+   164	      if (id) {
+   165	        const d = find(id); if (!d) throw new Error('that wallet is not in this browser');
+   166	        const l = link(d);
+   167	        /* Only an approval changes the way in, and it ends whatever the relay had: a session, or a
+   168	           pairing still on offer. Only the newest attempt may: one overtaken by another connect or a
+   169	           disconnect while its prompt was open answers nothing. */
+   170	        const n = ++attempt;
+   171	        const approval = l.open(false, () => n === attempt, () => { inj = l; rec.via = id; save(); }).then(s => { if (!s || !l.session()) throw new Error('the wallet gave no account'); relay.disconnect().catch(() => {}); emit('session', l.session()!); return l.session()!; });
+   172	        approval.catch(() => {});
+   173	        return { approval };
+   174	      }
+   175	      /* A relay pairing is the way in now: a browser wallet the record still names would end its session. */
+   176	      attempt++; if (browser()) { rec.via = null; save(); emit('disconnect'); } return relay.connect();
+   177	    },
+   178	    /* Calls made while one is under way share its result, so a wallet in the browser is asked once
+   179	       however many parts of a page resume it. */
+   180	    resume: () => resuming ||= (async () => {
+   181	      if (rec.via === 'relay' || !rec.via) { const s = await relay.resume(); return rec.via ? s : null; }
+   182	      /* An extension announces itself a moment after load; give it that moment. */
+   183	      for (let i = 0; i < 10 && !find(rec.via); i++) await new Promise<void>(r => rest.clock.after(50, r));
+   184	      /* A wallet that no longer announces itself is forgotten, so it cannot stand in a relay session's way. */
+   185	      const d = find(rec.via); if (!d) { rec.via = null; save(); return null; }
+   186	      const n = attempt, l = inj = link(d), s = l.session() || await l.open(true, () => n === attempt).catch(e => (n === attempt ? Promise.reject(e) : null));
+   187	      /* A disconnect or another connect while the wallet was asked has the last word. */
+   188	      return n === attempt && rec.via === d.id ? s : null;
+   189	    })().finally(() => { resuming = null; }),
+   190	    links: relay.links, pairing: relay.pairing,
+   191	    wake: () => { const a = active(); return a ? a.wake() : null; },
+   192	    asking: () => { const a = active(); return a ? a.asking() : 0; },
+   193	    request(q) { const a = active(); return a ? a.request(q) : Promise.reject(new Error('no wallet connected')); },
+   194	    async switch(chain) { const a = active(); if (!a) throw new Error('no wallet connected'); await a.switch(chain); },
+   195	    /* Started before the record is cleared, so a browser wallet's own `disconnect` is still heard. */
+   196	    async disconnect() {
+   197	      attempt++; const a = active(), gone = a && a.disconnect(); rec.via = null; save();
+   198	      /* A relay pairing still on offer is withdrawn too, so its link connects nobody later. */
+   199	      if (a !== relay) relay.disconnect().catch(() => {});
+   200	      await gone;
+   201	    },
+   202	    close() { shut = true; relay.close(); },
+   203	  };
+   204	}
+     1	import type { Clock } from '../../core/ports.ts';
+     2	
+     3	/** The machine's own clock and timers. */
+     4	export function createSystemClock(): Clock {
+     5	  /* Where a timer can be told not to keep the program alive, as in Node, it is: a deadline the
+     6	     library sets is not a reason for a process to stay up. A browser has no such thing. */
+     7	  return { now: () => Date.now(), after(ms, f) { const t = setTimeout(f, ms) as unknown as { unref?(): void }; if (typeof t == 'object' && t.unref) t.unref(); } };
+     8	}
+     1	import { b64, type Bytes, hex, unb64, unhex } from '../../core/bytes.ts';
+     2	import type { Cryptography, Random } from '../../core/ports.ts';
+     3	
+     4	/* Named this way because Node's types and the DOM's do not agree on a global `CryptoKey` type. */
+     5	type Key = Awaited<ReturnType<typeof crypto.subtle.importKey>>;
+     6	type Pair = { publicKey: Key; privateKey: Key };
+     7	
+     8	/** WebCrypto, in a browser or in Node. Ed25519 and X25519 arrived in Safari 17, Chrome 137 and
+     9	    Firefox 130, and only in a secure context; `available` is false anywhere else. */
+    10	export function createWebCrypto(): Cryptography {
+    11	  const s = crypto.subtle;
+    12	  const raw = async (k: Key) => new Uint8Array(await s.exportKey('raw', k));
+    13	  const pair = async (name: string, use: 'deriveBits' | 'sign', enc: (b: Bytes) => string) => {
+    14	    const k = await s.generateKey({ name }, true, [use]) as unknown as Pair;
+    15	    return { pub: enc(await raw(k.publicKey)), priv: b64(new Uint8Array(await s.exportKey('pkcs8', k.privateKey))) };
+    16	  };
+    17	  let can: Promise<boolean> | undefined;
+    18	  return {
+    19	    /* Asked by making a key of each kind, the only test a browser offers. Without a secure context
+    20	       there is no `subtle` at all, which fails the same way. */
+    21	    available: () => can ||= Promise.all([pair('X25519', 'deriveBits', hex), pair('Ed25519', 'sign', b64)]).then(() => true, () => false),
+    22	    sha256: async data => new Uint8Array(await s.digest('SHA-256', data)),
+    23	    agreementKey: () => pair('X25519', 'deriveBits', hex),
+    24	    async sessionKey(priv, peerPub) {
+    25	      const mine = await s.importKey('pkcs8', unb64(priv), { name: 'X25519' }, false, ['deriveBits']);
+    26	      const theirs = await s.importKey('raw', unhex(peerPub), { name: 'X25519' }, false, []);
+    27	      const ikm = await s.importKey('raw', await s.deriveBits({ name: 'X25519', public: theirs }, mine, 256), 'HKDF', false, ['deriveBits']);
+    28	      return hex(new Uint8Array(await s.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: new Uint8Array(0) }, ikm, 256)));
+    29	    },
+    30	    signingKey: () => pair('Ed25519', 'sign', b64),
+    31	    async sign(priv, data) {
+    32	      return new Uint8Array(await s.sign({ name: 'Ed25519' }, await s.importKey('pkcs8', unb64(priv), { name: 'Ed25519' }, false, ['sign']), data));
+    33	    },
+    34	  };
+    35	}
+    36	
+    37	export function createWebRandom(): Random {
+    38	  return n => crypto.getRandomValues(new Uint8Array(n));
+    39	}
+     1	import type { Socket, Transport } from '../../core/ports.ts';
+     2	
+     3	/* The cast is the whole adapter: the port is the part of WebSocket the client uses, with handler
+     4	   parameters narrower than the DOM's, which a function-typed property does not accept structurally. */
+     5	export function createWebSocketTransport(): Transport {
+     6	  return url => new WebSocket(url) as unknown as Socket;
+     7	}
+     1	import type { Store } from '../../core/ports.ts';
+     2	
+     3	/** The record under one `localStorage` key, so a reload under the wallet app finds its session. */
+     4	export function createLocalStore(key = 'wc44'): Store {
+     5	  return { get: () => localStorage.getItem(key), set: value => localStorage.setItem(key, value) };
+     6	}
+     1	import type { Store } from '../../core/ports.ts';
+     2	
+     3	/** A record that lasts as long as the page does. The default, and the test backend. */
+     4	export function createMemoryStore(initial: string | null = null): Store {
+     5	  let v = initial;
+     6	  return { get: () => v, set: value => { v = value; } };
+     7	}
+     1	import type { BrowserWallet, Provider, WalletSource } from '../../core/ports.ts';
+     2	
+     3	/** The part of `window` discovery uses, so a test can hand in an `EventTarget` of its own. */
+     4	export interface WalletWindow extends EventTarget { ethereum?: Provider }
+     5	
+     6	interface Announcement { info?: { rdns: string; name: string; icon?: string }; provider?: Provider }
+     7	
+     8	/** EIP-6963: each wallet in the browser announces itself when asked, so two extensions do not
+     9	    fight over one global. The old global is listed, as `injected`, only when nothing announced. */
+    10	export function createBrowserWallets(win: WalletWindow | null = (globalThis as { window?: WalletWindow }).window || null): WalletSource {
+    11	  const found = new Map<string, BrowserWallet>(), watchers: (() => void)[] = [];
+    12	  if (win) {
+    13	    win.addEventListener('eip6963:announceProvider', e => {
+    14	      const d: Announcement = (e as CustomEvent).detail || {};
+    15	      /* An announcement is any script's to make, so its fields are taken as text and nothing else,
+    16	         and only the first twenty wallets are listed. */
+    17	      if (d.info && d.provider && typeof d.info.rdns === 'string' && !found.has(d.info.rdns) && found.size < 20) { found.set(d.info.rdns, { id: d.info.rdns, name: String(d.info.name), icon: typeof d.info.icon === 'string' ? d.info.icon : null, provider: d.provider }); watchers.forEach(f => f()); }
+    18	    });
+    19	    /* A wallet answers during the dispatch itself, so the listener above is in place first. */
+    20	    win.dispatchEvent(new Event('eip6963:requestProvider'));
+    21	  }
+    22	  return {
+    23	    list: () => (found.size || !win || !win.ethereum ? [...found.values()] : [{ id: 'injected', name: 'Browser wallet', icon: null, provider: win.ethereum }]),
+    24	    watch(changed) { watchers.push(changed); },
+    25	  };
+    26	}
+     1	// The library's surface for a page: the core with a browser's adapters filled in. Any port may be
+     2	// handed in instead.
+     3	import { createSystemClock } from './adapters/clock/system.ts';
+     4	import { createWebCrypto, createWebRandom } from './adapters/crypto/webcrypto.ts';
+     5	import { createWebSocketTransport } from './adapters/socket/websocket.ts';
+     6	import { createMemoryStore } from './adapters/store/memory.ts';
+     7	import { createBrowserWallets } from './adapters/wallets/eip6963.ts';
+     8	import { composeWalletLink, type LinkOptions, type LinkPorts, type WalletLink } from './core/link.ts';
+     9	import { composeWallet, type Wallet, type WalletPorts } from './core/wallet.ts';
+    10	
+    11	const ports = (o: Partial<LinkPorts>): LinkPorts => ({ store: o.store || createMemoryStore(), transport: o.transport || createWebSocketTransport(), clock: o.clock || createSystemClock(), crypto: o.crypto || createWebCrypto(), random: o.random || createWebRandom() });
+    12	
+    13	/** The relay client by itself, for a page that never wants a wallet in the browser. */
+    14	export function createWalletLink(o: LinkOptions & Partial<LinkPorts>): WalletLink {
+    15	  return composeWalletLink(o, ports(o));
+    16	}
+    17	
+    18	/** The one object a page talks to: wallets in the browser, and every other wallet by the relay. */
+    19	export function createWallet(o: LinkOptions & Partial<WalletPorts>): Wallet {
+    20	  return composeWallet(o, { ...ports(o), wallets: o.wallets || createBrowserWallets() });
+    21	}
+    22	
+    23	export { createLocalStore } from './adapters/store/local.ts';
+    24	export type { Ask, Asked, Capabilities, Late, LinkEvents, LinkOptions, LinkPorts, Metadata, Session, WalletError, WalletLink } from './core/link.ts';
+    25	export type { BrowserWallet, Bytes, Clock, Cryptography, Keypair, Provider, Random, Socket, Store, Transport, WalletSource } from './core/ports.ts';
+    26	export type { Wallet, WalletEvents, WalletInfo, WalletPorts } from './core/wallet.ts';
+
+exec
+/bin/bash -lc 'nl -ba src/widgets/index.ts
+nl -ba src/widgets/css.ts
+nl -ba src/widgets/themes/dev.css
+nl -ba src/widgets/themes/light.css
+nl -ba tools/build.ts
+nl -ba tsconfig.lib.json' in /tmp/tmp.isY5DrTm5h/blind
+ succeeded in 0ms:
+     1	// The widgets: three custom elements over the `Wallet` a page made with `createWallet()`. A page
+     2	// sets each element's `wallet` property and the elements do the rest. Each renders in a shadow
+     3	// root, is styled only through `--wc44-*` properties and `::part()`, and shows what a wallet sent
+     4	// as text, never as markup. Loading this module defines the elements; `wc44.js` alone defines none.
+     5	import { qrSvg } from '../core/qr.ts';
+     6	import { CSS } from './css.ts';
+     7	import type { Wallet, WalletEvents } from '../core/wallet.ts';
+     8	
+     9	const css = new CSSStyleSheet();
+    10	css.replaceSync(CSS);
+    11	
+    12	type Props<K extends keyof HTMLElementTagNameMap> = Partial<HTMLElementTagNameMap[K]>;
+    13	/* Every piece carries a `part`, which is what a theme reaches it by, and its text goes in as text. */
+    14	function el<K extends keyof HTMLElementTagNameMap>(tag: K, part: string, text?: string | null, props?: Props<K>, kids: Node[] = []): HTMLElementTagNameMap[K] {
+    15	  const e = document.createElement(tag);
+    16	  e.setAttribute('part', part); if (text != null) e.textContent = text; e.append(...kids);
+    17	  return Object.assign(e, props);
+    18	}
+    19	
+    20	/** @internal */
+    21	interface Hub { status: string; relay: boolean | null; subs: Set<() => void>; fails: Set<(e: unknown) => void> }
+    22	/* One set of listeners for each wallet, however many elements show it, because `Wallet.on` cannot
+    23	   stop listening. The hub also resumes the wallet's session, when the first element is given it and
+    24	   each time the page comes back to the front, which on a phone is the way back from the wallet. */
+    25	const hubs = new WeakMap<Wallet, Hub>();
+    26	function hub(w: Wallet): Hub {
+    27	  let h = hubs.get(w);
+    28	  if (!h) {
+    29	    const made: Hub = h = { status: 'offline', relay: null, subs: new Set(), fails: new Set() }, all = () => made.subs.forEach(f => f());
+    30	    const resume = () => { w.resume().then(all, all); };
+    31	    hubs.set(w, made);
+    32	    w.on('status', s => { made.status = s; all(); });
+    33	    for (const name of ['session', 'accounts', 'chain', 'disconnect', 'wallets', 'asking', 'error'] as const) w.on(name, all);
+    34	    w.capabilities().then(c => { made.relay = c.relay; all(); }, all);
+    35	    /* A wallet no element shows any more is left alone: the page may have closed it. */
+    36	    document.addEventListener('visibilitychange', () => { if (!document.hidden && made.subs.size) resume(); });
+    37	    resume();
+    38	  }
+    39	  return h;
+    40	}
+    41	
+    42	abstract class Base extends HTMLElement {
+    43	  #wallet: Wallet | null = null;
+    44	  #key = '';
+    45	  /** @internal */ protected readonly root: ShadowRoot = this.attachShadow({ mode: 'open' });
+    46	  constructor() {
+    47	    super();
+    48	    this.root.adoptedStyleSheets = [css];
+    49	  }
+    50	  /** The object from `createWallet()`. Nothing is shown until it is set. */
+    51	  get wallet(): Wallet | null { return this.#wallet; }
+    52	  set wallet(w: Wallet | null) {
+    53	    /* A framework may set the same object on every render, and a listener once added stays. */
+    54	    if (w === this.#wallet) return;
+    55	    /* The wallet it had is let go of, and what is drawn for it is redrawn: its buttons call the old one. */
+    56	    if (this.#wallet) hub(this.#wallet).subs.delete(this.paint);
+    57	    this.#wallet = w; this.#key = '!';
+    58	    if (w) { hub(w).subs.add(this.paint); this.attach(w); }
+    59	    this.paint();
+    60	  }
+    61	  connectedCallback(): void {
+    62	    /* A page may set `wallet` before this module has loaded; the value then sits on the element
+    63	       itself, in front of the setter. */
+    64	    if (Object.hasOwn(this, 'wallet')) { const w = this.wallet; delete (this as { wallet?: unknown }).wallet; this.wallet = w; }
+    65	  }
+    66	  /* Repaints only when what is shown would differ, so an unrelated event does not take the focus
+    67	     from under a keyboard. */
+    68	  /** @internal */ protected paint = (): void => {
+    69	    const w = this.#wallet, h = w && hub(w), key = w && h ? JSON.stringify(this.state(w, h)) : '';
+    70	    if (key === this.#key) return;
+    71	    this.#key = key;
+    72	    const kids = w && h ? this.draw(w, h) : [];
+    73	    this.root.replaceChildren(...(kids.length ? [el('div', 'box', null, {}, kids)] : []));
+    74	  };
+    75	  /* Told to the page as an event, and to this wallet's logs and no other wallet's. */
+    76	  /** @internal */ protected fail = (e: unknown): void => {
+    77	    if (this.#wallet) hub(this.#wallet).fails.forEach(f => f(e));
+    78	    this.dispatchEvent(new CustomEvent('wc44-error', { detail: e, bubbles: true, composed: true }));
+    79	  };
+    80	  /** @internal */ protected attach(_w: Wallet): void {}
+    81	  /** @internal */ protected abstract state(w: Wallet, h: Hub): unknown;
+    82	  /** @internal */ protected abstract draw(w: Wallet, h: Hub): Node[];
+    83	}
+    84	
+    85	/* A phone or a tablet: there a wallet is an app on the same device, which a link can open. */
+    86	const phone = () => matchMedia('(hover:none) and (pointer:coarse)').matches;
+    87	const COPY = '<svg viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3v-.5h-8v8H3"/></svg>';
+    88	
+    89	/** The picker: wallets in this browser, and a phone wallet by QR code, with links to wallet apps
+    90	    when the page is itself on a phone. It shows nothing while a wallet is connected. Fires
+    91	    `wc44-error` when a connection fails. With the attribute `manual` it never starts a pairing
+    92	    that was not asked for. */
+    93	class Wc44Connect extends Base {
+    94	  #seen = false;
+    95	  #tried = false;
+    96	  #io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { this.#seen = true; if (this.wallet) this.#auto(this.wallet); } });
+    97	  override connectedCallback(): void { super.connectedCallback(); this.#io.observe(this); }
+    98	  disconnectedCallback(): void { this.#io.disconnect(); }
+    99	  /* The pairing shown is the wallet's own record of one, so a reload shows the same code again. */
+   100	  /** @internal */ protected state(w: Wallet, h: Hub): unknown {
+   101	    /* A page that has had a session pairs again only when asked: the visitor ended the last one. */
+   102	    if (w.session()) this.#tried = true;
+   103	    return [!w.session(), w.wallets(), h.relay, w.pairing()];
+   104	  }
+   105	  /* On a phone with no wallet in the browser there is one way to connect, so the pairing starts
+   106	     when the picker is first on screen, once: if it fails, the button is there to try again. It
+   107	     waits for the resume, because starting a pairing ends a stored session, and leaves alone a
+   108	     pairing already offered, which a wallet may be answering at this moment. */
+   109	  #auto(w: Wallet): void {
+   110	    if (this.#tried || !this.#seen || !phone() || this.hasAttribute('manual')) return;
+   111	    this.#tried = true;
+   112	    Promise.all([w.resume(), w.capabilities()]).then(([s, c]) => { if (!s && c.relay && !w.pairing() && !w.wallets().length && this.wallet === w) this.#pair(w); }, () => {});
+   113	  }
+   114	  /** @internal */ protected draw(w: Wallet, h: Hub): Node[] {
+   115	    if (w.session()) return [];
+   116	    this.#auto(w);
+   117	    const here = w.wallets(), uri = w.pairing(), out: Node[] = [];
+   118	    if (here.length) out.push(el('span', 'label', 'Wallets in this browser'));
+   119	    for (const { id, name, icon } of here) out.push(el('button', 'wallet', null, { onclick: () => { w.connect(id).then(c => c.approval).then(this.paint, this.fail); } }, [...(icon ? [el('img', 'icon', null, { src: icon, alt: '', referrerPolicy: 'no-referrer' })] : []), el('span', 'wallet-name', name)]));
+   120	    if (h.relay === false) out.push(el('span', 'note', 'This browser cannot reach a wallet on a phone.'));
+   121	    if (h.relay && !uri) out.push(el('button', 'pair', 'Connect a wallet on a phone', { onclick: () => { this.#pair(w, true); } }));
+   122	    if (h.relay && uri) {
+   123	      /* The code is this library's own SVG text, built from the pairing link and nothing else. */
+   124	      out.push(el('span', 'label', 'Scan with a phone wallet'), el('div', 'code', null, { innerHTML: qrSvg(uri) }));
+   125	      if (phone()) { out.push(el('span', 'label', 'Or, on this phone, open the pairing in')); for (const l of w.links(uri)) out.push(el('a', 'link', l.name, { href: l.href })); }
+   126	      out.push(el('button', 'copy', 'Copy the pairing link', { onclick: () => { Promise.resolve().then(() => navigator.clipboard.writeText(uri)).catch(this.fail); } }));
+   127	    }
+   128	    return out;
+   129	  }
+   130	  #pair(w: Wallet, asked?: boolean): void {
+   131	    w.connect().then(({ approval }) => {
+   132	      this.paint();
+   133	      /* The button that had the focus is gone; the next control that helps takes it. */
+   134	      const copy = asked && this.root.querySelector<HTMLElement>('[part=copy]'); if (copy) copy.focus({ preventScroll: true });
+   135	      /* A pairing that ends because a browser wallet was connected instead is not a failure. */
+   136	      approval.then(this.paint, e => { this.paint(); if (!w.session()) this.fail(e); });
+   137	    }, e => { this.paint(); this.fail(e); });
+   138	  }
+   139	}
+   140	
+   141	/** The connected wallet: its name, account (shortened, with a button that copies all of it), chain
+   142	    and relay status, the way back to the wallet while it has a request to approve, and Disconnect.
+   143	    It shows nothing while no wallet is connected. */
+   144	class Wc44Account extends Base {
+   145	  /** @internal */ protected state(w: Wallet, h: Hub): unknown { return [w.session(), w.via(), w.wake(), w.asking(), h.status]; }
+   146	  /** @internal */ protected draw(w: Wallet, h: Hub): Node[] {
+   147	    const s = w.session();
+   148	    if (!s) return [];
+   149	    const { name, url, icons } = s.wallet, relay = w.via() === 'relay', wake = w.asking() && w.wake(), a = s.accounts[0] || '';
+   150	    const copy = el('button', 'copy-account', null, { innerHTML: COPY, title: 'Copy the account', ariaLabel: 'Copy the account', onclick: () => {
+   151	      /* Outside a secure context there is no clipboard, and that is an error the page hears too. */
+   152	      Promise.resolve().then(() => navigator.clipboard.writeText(a)).then(() => { copy.dataset['ok'] = ''; setTimeout(() => { delete copy.dataset['ok']; }, 1200); }, this.fail);
+   153	    } });
+   154	    const row = (label: string, ...kids: Node[]) => el('div', 'row', null, {}, [el('span', 'label', label), ...kids]);
+   155	    return [
+   156	      row('wallet', ...(icons && icons[0] ? [el('img', 'icon', null, { src: icons[0], alt: '', referrerPolicy: 'no-referrer' })] : []),
+   157	        url ? el('a', 'name', name || 'Wallet', { href: url, target: '_blank', rel: 'noopener noreferrer' }) : el('span', 'name', name || 'Wallet'),
+   158	        el('span', 'via', relay ? 'by relay' : 'in this browser')),
+   159	      row('account', copy, el('span', 'account', a && a.slice(0, 6) + '…' + a.slice(-4), { title: a })),
+   160	      row('chain', el('span', 'chain', String(s.chain))),
+   161	      ...(relay ? [row('relay', el('span', 'status', h.status))] : []),
+   162	      ...(wake ? [el('a', 'wake', 'Open the wallet to approve', { href: wake })] : []),
+   163	      el('button', 'disconnect', 'Disconnect', { onclick: () => { w.disconnect().then(this.paint, this.fail); } }),
+   164	    ];
+   165	  }
+   166	}
+   167	
+   168	/** A running log of what the wallet says, newest first. A page may leave it out, and may add lines
+   169	    of its own with `write()`. */
+   170	class Wc44Log extends Base {
+   171	  #lines: string[] = [];
+   172	  #written = 0;
+   173	  #had = new WeakSet<Wallet>();
+   174	  /** Adds a line, stamped with the time. */
+   175	  write(...parts: unknown[]): void {
+   176	    /* One entry is one line: a wallet's or a relay's text cannot draw another. */
+   177	    this.#lines.unshift(new Date().toISOString().slice(11, 23) + '  ' + parts.join(' ').replace(/[\r\n\u2028\u2029]+/g, ' '));
+   178	    this.#lines.length = Math.min(this.#lines.length, 200); this.#written++;
+   179	    this.paint();
+   180	  }
+   181	  /** @internal */ protected override attach(w: Wallet): void {
+   182	    /* A log given a wallet it has had before is already listening to it. */
+   183	    if (this.#had.has(w)) return;
+   184	    this.#had.add(w);
+   185	    /* A log handed another wallet later stops writing for this one. */
+   186	    const on = <K extends keyof WalletEvents>(name: K, f: (v: WalletEvents[K]) => void) => w.on(name, v => { if (this.wallet === w) f(v); });
+   187	    on('status', s => this.write('relay', s));
+   188	    on('session', s => this.write('session', JSON.stringify(s)));
+   189	    on('accounts', a => this.write('accounts', a.join(',')));
+   190	    on('chain', c => this.write('chain', c));
+   191	    on('disconnect', () => this.write('disconnected'));
+   192	    on('error', e => this.write('error', e.message));
+   193	    on('result', r => this.write('late answer', r.method, r.error ? 'refused: ' + r.error.message : JSON.stringify(r.result)));
+   194	    hub(w).fails.add(e => { if (this.wallet === w) this.write('failed', e instanceof Error ? e.message : e); });
+   195	  }
+   196	  /** @internal */ protected state(): unknown { return this.#written; }
+   197	  /** @internal */ protected draw(): Node[] { return this.#lines.length ? [el('pre', 'log', this.#lines.join('\n'))] : []; }
+   198	}
+   199	
+   200	for (const [name, c] of [['wc44-connect', Wc44Connect], ['wc44-account', Wc44Account], ['wc44-log', Wc44Log]] as const) if (!customElements.get(name)) customElements.define(name, c);
+   201	
+   202	export type { Wc44Account, Wc44Connect, Wc44Log };
+   203	declare global {
+   204	  interface HTMLElementTagNameMap { 'wc44-connect': Wc44Connect; 'wc44-account': Wc44Account; 'wc44-log': Wc44Log }
+   205	  interface HTMLElementEventMap { 'wc44-error': CustomEvent<unknown> }
+   206	}
+     1	// The widgets' one stylesheet, shared by every shadow root. It is a module of its own so the check
+     2	// in test/widgets-css.test.ts can read it without a DOM. Every colour, font, radius and spacing is a
+     3	// `--wc44-*` property with a default, which is what makes a theme a stylesheet and nothing more.
+     4	export const CSS =
+     5	  ':host{display:block}*{box-sizing:border-box}' +
+     6	  '[part=box]{display:grid;gap:var(--wc44-gap,8px);padding:var(--wc44-pad,12px);font:var(--wc44-font,16px/1.45 system-ui,sans-serif);color:var(--wc44-fg,#14181d);background:var(--wc44-bg,#fff);border:1px solid var(--wc44-border,#c9d0d8);border-radius:var(--wc44-radius,8px)}' +
+     7	  '[part=label],[part=note],[part=log]{font-size:.8em;color:var(--wc44-muted,#5b6470)}' +
+     8	  'button,a[part=link],a[part=wake]{display:flex;align-items:center;justify-content:center;gap:var(--wc44-gap,8px);width:100%;padding:var(--wc44-pad,12px);font:inherit;font-weight:600;text-decoration:none;cursor:pointer;color:var(--wc44-on-accent,#fff);background:var(--wc44-accent,#1f4fd8);border:0;border-radius:var(--wc44-radius,8px)}' +
+     9	  '[part=copy],[part=wake],[part=disconnect]{color:var(--wc44-fg,#14181d);background:var(--wc44-bg,#fff);border:1px solid var(--wc44-border,#c9d0d8)}' +
+    10	  '[part=copy-account]{width:auto;padding:0;color:inherit;background:none}[part=copy-account][data-ok]{color:var(--wc44-accent,#1f4fd8)}' +
+    11	  ':is(button,a):focus-visible{outline:2px solid var(--wc44-fg,#14181d);outline-offset:2px}' +
+    12	  '[part=icon]{width:1.5em;height:1.5em;border-radius:var(--wc44-radius,8px)}' +
+    13	  '[part=code]{width:100%;max-width:300px;justify-self:center;line-height:0;background:var(--wc44-code,#fff);border-radius:var(--wc44-radius,8px);overflow:hidden}' +
+    14	  '[part=row]{display:flex;flex-wrap:wrap;align-items:center;gap:var(--wc44-gap,8px)}' +
+    15	  '[part=name],[part=account],[part=log]{overflow-wrap:anywhere}[part=name]{color:inherit}' +
+    16	  ':is(button,a[part=link],a[part=wake]):hover{filter:brightness(1.1)}:is(button,a[part=link],a[part=wake]):active{filter:brightness(.85)}' +
+    17	  '[part=log]{margin:0;white-space:pre-wrap;max-height:40vh;overflow:auto}';
+     1	/* The dev wallet's look: dark, monospaced, amber. A theme sets the `--wc44-*` properties, and may
+     2	   reach any one piece through `::part()`. */
+     3	:root {
+     4	  --wc44-font: 16px/1.45 ui-monospace, Menlo, Consolas, monospace;
+     5	  --wc44-fg: #e7e9ec;
+     6	  --wc44-bg: #14181d;
+     7	  --wc44-muted: #9aa3ad;
+     8	  --wc44-accent: #f2b84b;
+     9	  --wc44-on-accent: #0b0d10;
+    10	  --wc44-border: #2a2f36;
+    11	  --wc44-radius: 6px;
+    12	  --wc44-gap: 8px;
+    13	  --wc44-pad: 12px;
+    14	  --wc44-code: #fff;
+    15	}
+     1	/* A light theme on warm paper. Copy it to start one of your own: these eleven properties are all
+     2	   there is, and `::part()` reaches any one piece. */
+     3	:root {
+     4	  --wc44-font: 16px/1.5 system-ui, sans-serif;
+     5	  --wc44-fg: #1c1b19;
+     6	  --wc44-bg: #fbfaf7;
+     7	  --wc44-muted: #6b6861;
+     8	  --wc44-accent: #0f6b4f;
+     9	  --wc44-on-accent: #fff;
+    10	  --wc44-border: #d9d5cc;
+    11	  --wc44-radius: 10px;
+    12	  --wc44-gap: 10px;
+    13	  --wc44-pad: 14px;
+    14	  --wc44-code: #fff;
+    15	}
+     1	// Builds the npm package and installs it where the repository's own programs import it from.
+     2	//   node tools/build.ts
+     3	// npm/lib/ gets the modules a page loads, minified, since they are what a contract stores:
+     4	// wc44.js, the library; qr.js, the QR code, separate so a page that draws none does not pay for
+     5	// it; widgets.js, the custom elements, separate for the same reason; and their types. The package is then packed as npm would pack it and unpacked into
+     6	// node_modules/@dnzn/wc44, so the tests, the dev wallet and `make size` all read the tarball's
+     7	// files and not the build's.
+     8	import { execFileSync } from 'node:child_process';
+     9	import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+    10	import { build } from 'esbuild';
+    11	
+    12	process.chdir(`${import.meta.dirname}/..`);
+    13	const out = 'npm/lib', tmp = '.tmp/pack', installed = 'node_modules/@dnzn/wc44';
+    14	
+    15	/* What is packed is whatever `npm/` holds that the manifest lets through, and an `.npmrc` there
+    16	   would configure the pack. So it holds these four and nothing else, checked before anything is
+    17	   written. */
+    18	const stray = (await readdir('npm')).filter(f => !['lib', 'LICENSE', 'package.json', 'README.md'].includes(f));
+    19	if (stray.length) { console.error(`npm/ holds what the package must not: ${stray.join(', ')}`); process.exit(1); }
+    20	
+    21	await rm(out, { recursive: true, force: true });
+    22	await build({
+    23	  absWorkingDir: process.cwd(),
+    24	  entryPoints: { wc44: 'src/index.ts', qr: 'src/core/qr.ts' },
+    25	  outdir: out,
+    26	  bundle: true, minify: true, format: 'esm', target: 'es2022', legalComments: 'none', logLevel: 'warning',
+    27	});
+    28	/* The widgets are a module of their own, and draw the code with the page's copy of qr.js beside
+    29	   them rather than a second one bundled in. */
+    30	await build({
+    31	  absWorkingDir: process.cwd(),
+    32	  entryPoints: { widgets: 'src/widgets/index.ts' },
+    33	  outdir: out,
+    34	  bundle: true, minify: true, format: 'esm', target: 'es2022', legalComments: 'none', logLevel: 'warning',
+    35	  plugins: [{ name: 'qr-beside', setup(b) { b.onResolve({ filter: /core\/qr\.ts$/ }, () => ({ path: './qr.js', external: true })); } }],
+    36	});
+    37	// The themes, each a stylesheet a page links beside the widgets.
+    38	await build({
+    39	  absWorkingDir: process.cwd(),
+    40	  entryPoints: ['src/widgets/themes/dev.css', 'src/widgets/themes/light.css'],
+    41	  outdir: `${out}/themes`,
+    42	  minify: true, legalComments: 'none', logLevel: 'warning',
+    43	});
+    44	// npm packs a licence only from the package's own directory.
+    45	await copyFile('LICENSE', 'npm/LICENSE');
+    46	
+    47	/* The sources import with `.ts`, which Node runs directly, and the compiler copies that specifier
+    48	   into a declaration file unchanged, where a consumer's compiler finds no such file. */
+    49	/* The installed compiler by its path: `npx tsc` with none installed fetches a registry package named `tsc`, which is not TypeScript. */
+    50	execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '-p', 'tsconfig.lib.json'], { stdio: 'inherit' });
+    51	const types = `${out}/types`;
+    52	/* The compiler's options live in another file, so what it wrote is checked here, wherever it wrote
+    53	   it: declarations only, beside the bundles and the themes, or nothing is packed. */
+    54	const extra = (await readdir(out, { recursive: true, withFileTypes: true })).filter(f => f.isFile() && !/\.d\.ts$/.test(f.name) && !(f.parentPath === out && f.name.endsWith('.js')) && !(f.parentPath === `${out}/themes` && f.name.endsWith('.css'))).map(f => f.name);
+    55	if (extra.length) { console.error(`the compiler wrote what the package must not: ${extra.join(', ')}`); process.exit(1); }
+    56	for (const name of await readdir(types, { recursive: true })) {
+    57	  if (!name.endsWith('.d.ts')) continue;
+    58	  const text = await readFile(`${types}/${name}`, 'utf8');
+    59	  await writeFile(`${types}/${name}`, text.replace(/(from ["']\.{1,2}\/[^"']+)\.ts(["'])/g, '$1.js$2'));
+    60	}
+    61	// A declaration beside each module, under the module's own name.
+    62	await writeFile(`${out}/wc44.d.ts`, "export * from './types/index.js';\n");
+    63	await writeFile(`${out}/qr.d.ts`, "export * from './types/core/qr.js';\n");
+    64	await writeFile(`${out}/widgets.d.ts`, "export * from './types/widgets/index.js';\n");
+    65	
+    66	await rm(tmp, { recursive: true, force: true }); await mkdir(tmp, { recursive: true });
+    67	const [packed] = JSON.parse(execFileSync('npm', ['pack', './npm', '--json', '--ignore-scripts', '--pack-destination', tmp], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })) as [{ filename: string }];
+    68	await rm(installed, { recursive: true, force: true }); await mkdir(installed, { recursive: true });
+    69	execFileSync('tar', ['-xzf', `${tmp}/${packed.filename}`, '-C', installed, '--strip-components=1']);
+    70	console.log(`built ${out}/, packed ${tmp}/${packed.filename}, installed ${installed}/`);
+     1	{
+     2	  "extends": "./tsconfig.dom.json",
+     3	  "compilerOptions": { "noEmit": false, "declaration": true, "emitDeclarationOnly": true, "stripInternal": true, "outDir": "npm/lib/types", "rootDir": "src" },
+     4	  "include": ["src/index.ts", "src/core/qr.ts", "src/widgets/index.ts"],
+     5	  "exclude": []
+     6	}
+
+codex
+The review has reached the cryptographic and protocol invariants; I’m checking the cipher implementation against the platform implementation before finalizing findings.
+exec
+/bin/bash -lc "node --experimental-strip-types --input-type=module -e \"import {createCipheriv} from 'node:crypto'; import {seal,open} from './src/core/cipher.ts'; const key=Uint8Array.from({length:32},(_,i)=>i); const nonce=Uint8Array.from({length:12},(_,i)=>i+32); for(const n of [0,1,15,16,17,63,64,65,255,256,257,4096]){const p=Uint8Array.from({length:n},(_,i)=>(i*29+7)&255);const c=createCipheriv('chacha20-poly1305',key,nonce,{authTagLength:16});const want=Buffer.concat([c.update(p),c.final(),c.getAuthTag()]);const got=seal(key,nonce,p);if("'!Buffer.from(got).equals(want))throw new Error('"'seal mismatch '+n);if("'!Buffer.from(open(key,nonce,got)).equals(Buffer.from(p)))throw new Error('"'open mismatch '+n);} console.log('cipher differential: 12 boundary lengths matched');\"" in /tmp/tmp.isY5DrTm5h/blind
+ succeeded in 0ms:
+cipher differential: 12 boundary lengths matched
+
+exec
+/bin/bash -lc "node --experimental-strip-types --input-type=module -e \"import {createWebCrypto} from './src/adapters/crypto/webcrypto.ts'; const c=createWebCrypto(); const k=await c.agreementKey(); for(const p of ['00'.repeat(32),'01'+'00'.repeat(31)]){try{const x=await c.sessionKey(k.priv,p);console.log(p.slice(0,2),x)}catch(e){console.log(p.slice(0,2),e.name)}}\"" in /tmp/tmp.isY5DrTm5h/blind
+ succeeded in 0ms:
+00 OperationError
+01 OperationError
+
+exec
+/bin/bash -lc 'git status --short
+test -d /tmp/tmp.isY5DrTm5h/legs/gpt-5.6-sol && echo output-directory-present' in /tmp/tmp.isY5DrTm5h/blind
+ succeeded in 0ms:
+output-directory-present
+
+apply patch
+patch: completed
+/tmp/tmp.isY5DrTm5h/legs/gpt-5.6-sol/full-report.md
+diff --git a//tmp/tmp.isY5DrTm5h/legs/gpt-5.6-sol/full-report.md b//tmp/tmp.isY5DrTm5h/legs/gpt-5.6-sol/full-report.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..45a56b9fc040ccdda117bb003c9b8bb34b3f6368
+--- /dev/null
++++ b//tmp/tmp.isY5DrTm5h/legs/gpt-5.6-sol/full-report.md
+@@ -0,0 +1,67 @@
++# Independent security review
++
++Execution limits: the full build and project test suite were not run because the scoped tree omits their inputs and the build writes into the reviewed tree. The ChaCha20-Poly1305 implementation was differentially checked against Node's platform implementation at 12 lengths from 0 through 4096 bytes, including both sides of 16- and 64-byte boundaries.
++
++## Severity scale
++
++- **Critical:** direct, broadly exploitable compromise of wallet authority or key material with little or no user interaction.
++- **High:** practical theft, signing on an unauthorized chain, or durable session compromise under the stated threat model.
++- **Medium:** a practical integrity, privacy, phishing, or whole-page availability failure requiring control of a wallet, provider, or relay.
++- **Low:** limited-impact exposure or spoofing that needs additional user action or favorable conditions.
++
++## Findings
++
++### 1. Medium — A malicious relay can monopolize the page's main thread with invalid authenticated-envelope work
++
++`src/core/link.ts:249` limits each WebSocket frame to 2 MiB, but there is no aggregate byte, rate, or failure budget. At `src/core/link.ts:301`, every unique purported envelope for a live topic is synchronously base64-decoded and authenticated; `src/core/cipher.ts:30` performs a BigInt Poly1305 operation for every 16-byte block before the bad tag is rejected. The bad-message cache limits retained memory, not repeated computation. A relay can therefore make the entire dapp unresponsive rather than merely make the wallet connection unavailable.
++
++Reproduction: repeatedly deliver `irn_subscription` frames for a subscribed topic whose `message` is a unique, nearly 2 MiB base64 type-0 envelope with an invalid tag.
++
++### 2. Medium — Authenticated wallet events can make the event-log widget retain hundreds of megabytes
++
++`src/core/link.ts:400` accepts every valid address in an `accountsChanged` array and emits the complete list. `src/widgets/index.ts:189` joins the complete array into one string, while `src/widgets/index.ts:177-178` caps the log by entry count only: 200 entries, with no byte limit. The 2 MiB relay-frame limit still permits roughly a megabyte of address text per event, so a malicious paired wallet can grow the widget's retained strings and rendered `<pre>` into hundreds of megabytes. The same absence of count and string-length limits affects settlement namespaces and metadata at `src/core/link.ts:136-144`.
++
++Reproduction: send 200 authenticated `wc_sessionEvent` requests with increasing IDs, `event.name` equal to `accountsChanged`, and each `event.data` filled with valid 42-character addresses up to the relay frame limit.
++
++### 3. Medium — Merely showing the picker can contact the relay and create persistent credentials without consent
++
++On a coarse-pointer device, an intersecting `<wc44-connect>` automatically calls `connect()` at `src/widgets/index.ts:112` unless the page opted into the `manual` attribute. This generates pairing and signing keys, writes the record, and opens the third-party relay URL at `src/core/link.ts:239`. The relay learns the visitor's IP address, project ID, user-agent value, and relay identity before the visitor activates a wallet control; with persistent storage, the signing identity is reused across loads.
++
++Reproduction: emulate `(hover:none) and (pointer:coarse)`, attach a visible non-`manual` picker to a wallet with no session or injected providers, and observe the WebSocket connection occur without a click.
++
++### 4. Medium — Wallet-controlled redirects are presented as a trusted approval action
++
++`src/core/link.ts:135-140` checks that `redirect.universal` is syntactically HTTPS but does not establish any relationship between its host and the wallet. `src/widgets/index.ts:162` then labels that URL “Open the wallet to approve” and navigates the current dapp tab to it. A hostile wallet can turn the dapp's trusted UI into a phishing link exactly while the visitor expects to approve a signing request. The wallet-controlled `url` is similarly placed behind the wallet's chosen name at `src/widgets/index.ts:157`.
++
++Reproduction: settle with `controller.metadata.redirect.universal` set to `https://attacker.example/approve`, wait for the dapp to issue a request, and click “Open the wallet to approve”.
++
++### 5. Medium — HTTPS deep links disclose the pairing symmetric key to web infrastructure
++
++The pairing URI contains `symKey` at `src/core/link.ts:200`. For MetaMask and Rainbow, `src/core/link.ts:118` and `src/core/link.ts:483` place the entire URI in an HTTPS query parameter. If the universal link is handled as a web request, the wallet site's servers, CDN, access logs, monitoring, and browser history receive the topic and symmetric key. Possession of that value during the five-minute pairing window is sufficient to decrypt the proposal and race to become the peer; percent-encoding provides no confidentiality.
++
++Reproduction: call `links(uri)`, navigate to the MetaMask or Rainbow `href`, and inspect the HTTP request target to recover the percent-decoded `wc:` URI and `symKey`.
++
++### 6. Low — A wallet can make the dapp issue a tracking request to an arbitrary host
++
++`src/core/link.ts:129` accepts any HTTPS wallet icon. `src/widgets/index.ts:156` immediately loads it in an `<img>` after settlement. `referrerPolicy="no-referrer"` suppresses the dapp URL but not the request itself, its IP address, timing, user agent, or any applicable cookies. A unique URL therefore lets a phone wallet correlate its wallet identity and session with the browser running the dapp.
++
++Reproduction: settle with `controller.metadata.icons` containing `https://attacker.example/pixel/<unique-session-id>` and display `<wc44-account>`.
++
++### 7. Low — First-announcer-wins provider identity lets one browser wallet impersonate another
++
++`src/adapters/wallets/eip6963.ts:17` uses the self-asserted `rdns` as both identity and deduplication key and keeps the first announcement. The picker then displays only the self-asserted name and icon at `src/widgets/index.ts:119`. A malicious provider can announce another wallet's `rdns`, name, and icon first; the genuine announcement is discarded and the expected-looking button invokes the malicious provider.
++
++Reproduction: dispatch an `eip6963:announceProvider` for a well-known wallet's `rdns`, name, and icon with an attacker provider before the genuine provider announces.
++
++## Security-surface notes
++
++- **Cipher (`src/core/cipher.ts:5-55`):** the block constants, quarter-round schedule, counter-1 payload stream, counter-0 Poly1305 key, clamping, 16-byte padding, and little-endian length block match RFC 8439 for no AAD. A zero-length plaintext authenticates the 16-byte zero length block; exact 16- and 64-byte boundaries do not add a data block. The 32-bit encoded ciphertext length is sound under the explicit `0xffffffff`-byte maximum, which is far below exhaustion of the 32-bit block counter. Security assumes each caller supplies a fresh 12-byte nonce; all protocol sends use `random(12)` at `src/core/link.ts:277`, so uniqueness is probabilistic and depends on the Random port's contract.
++- **Envelope (`src/core/envelope.ts:8-15`):** only type 0 is supported. Type 1 and every other type are rejected before slicing; short base64, short nonce/tag, malformed base64, bad tags, and malformed authenticated JSON throw. JSON parsing occurs only after tag verification. The type byte itself is not authenticated, but changing a differently laid-out type-1 envelope to type 0 changes the nonce/ciphertext interpretation and fails authentication.
++- **Key agreement and lifetime (`src/core/link.ts:236-238`, `src/core/link.ts:452-470`, `src/adapters/crypto/webcrypto.ts:24-32`):** the relay Ed25519 private key is persisted and reused; the pairing symmetric key and X25519 private key persist until refusal, expiry, replacement, or settlement; the derived HKDF-SHA256 session key persists until deletion, disconnect, or expiry. The peer key must be exactly 32 lowercase-hex bytes before WebCrypto import, and conforming WebCrypto X25519 rejects low-order inputs that derive an all-zero secret. Raw private and symmetric keys are present in the selected Store; `createLocalStore` therefore exposes them to every same-origin script, consistent with the stated trusted-page boundary but important to the consequence of any origin compromise.
++- **Wallet fields (`src/core/link.ts:122-170`, `src/core/link.ts:364-402`):** accounts and CAIP-10 chains are syntax-checked; settlement and extension expiries are safe integers and capped to one week; metadata text stays text; URLs and redirects are scheme-constrained; icons have the issue above; event names/data are applied only for the two recognized events; arbitrary results remain opaque; error messages become `Error` text. Count and length limits are missing as described in finding 2.
++- **Chain selection (`src/core/link.ts:366-400`, `src/core/link.ts:486-513`, `src/core/wallet.ts:62-110`):** relay settlement, updates, events, explicit switches, and per-request overrides are intersected with the dapp's configured chains and approved CAIP accounts. An injected provider may report an off-list chain, but ordinary requests are blocked until it returns; chain-management methods remain available. No wrapper can prevent a malicious provider from lying about the chain on which it actually executes an EIP-1193 request.
++- **State and responses (`src/core/link.ts:291-418`):** messages need the topic key; proposal responses match the proposal ID; responses match a stored outstanding ID; reload-late responses are emitted with the stored method; unknown response IDs are ignored. Inbound requests are held before settlement, settlement is accepted once, duplicate handled IDs are re-answered, updates/events are ordered per kind, and delete clears requests. A second settlement with a new ID is ignored rather than applied.
++- **Relay and storage (`src/core/link.ts:148-267`):** socket opens and relay RPCs have deadlines; reconnect backoff is capped; bad-message memory, replay marks, completed IDs, early messages, and stored requests are count- or byte-bounded. Stored JSON is shape-checked, metadata/accounts are filtered again, settled sessions must retain a configured chain/account, and expiries are capped. Corrupt records can cause loss of availability but do not bypass the configured-chain checks.
++- **Provider (`src/core/wallet.ts:47-119`):** account arrays and chain values are validated before reaching a Session; empty account events disconnect; invalid nonempty lists are ignored; requests naming a different reported chain are refused. Provider result values remain opaque to the dapp, as required by EIP-1193.
++- **QR and DOM (`src/core/qr.ts:24-85`, `src/widgets/index.ts:14-18`):** QR input is encoded as bits and is never interpolated into SVG markup; version 13 bounds input, work, and output. Wallet names/accounts use `textContent`, account clipboard content is a validated address, and the pairing clipboard content is the intentionally secret-bearing URI. The only `innerHTML` values are the QR generator's numeric SVG and a constant copy icon.
++- **Build (`tools/build.ts:15-69`):** the generated package contains the three JS modules, declaration tree and three declaration entry points, two theme stylesheets, plus the package's `package.json`, `README.md`, and copied `LICENSE`. The output directory is removed first, source maps are not emitted, legal comments are removed, and the top-level npm directory allowlist rejects ambient `.npmrc` or stray files; no path or environment value from the building machine is deliberately embedded.
+
+exec
+/bin/bash -lc "wc -l /tmp/tmp.isY5DrTm5h/legs/gpt-5.6-sol/full-report.md
+sed -n '1,24p' /tmp/tmp.isY5DrTm5h/legs/gpt-5.6-sol/full-report.md
+git status --short" in /tmp/tmp.isY5DrTm5h/blind
+ succeeded in 0ms:
+67 /tmp/tmp.isY5DrTm5h/legs/gpt-5.6-sol/full-report.md
+# Independent security review
+
+Execution limits: the full build and project test suite were not run because the scoped tree omits their inputs and the build writes into the reviewed tree. The ChaCha20-Poly1305 implementation was differentially checked against Node's platform implementation at 12 lengths from 0 through 4096 bytes, including both sides of 16- and 64-byte boundaries.
+
+## Severity scale
+
+- **Critical:** direct, broadly exploitable compromise of wallet authority or key material with little or no user interaction.
+- **High:** practical theft, signing on an unauthorized chain, or durable session compromise under the stated threat model.
+- **Medium:** a practical integrity, privacy, phishing, or whole-page availability failure requiring control of a wallet, provider, or relay.
+- **Low:** limited-impact exposure or spoofing that needs additional user action or favorable conditions.
+
+## Findings
+
+### 1. Medium — A malicious relay can monopolize the page's main thread with invalid authenticated-envelope work
+
+`src/core/link.ts:249` limits each WebSocket frame to 2 MiB, but there is no aggregate byte, rate, or failure budget. At `src/core/link.ts:301`, every unique purported envelope for a live topic is synchronously base64-decoded and authenticated; `src/core/cipher.ts:30` performs a BigInt Poly1305 operation for every 16-byte block before the bad tag is rejected. The bad-message cache limits retained memory, not repeated computation. A relay can therefore make the entire dapp unresponsive rather than merely make the wallet connection unavailable.
+
+Reproduction: repeatedly deliver `irn_subscription` frames for a subscribed topic whose `message` is a unique, nearly 2 MiB base64 type-0 envelope with an invalid tag.
+
+### 2. Medium — Authenticated wallet events can make the event-log widget retain hundreds of megabytes
+
+`src/core/link.ts:400` accepts every valid address in an `accountsChanged` array and emits the complete list. `src/widgets/index.ts:189` joins the complete array into one string, while `src/widgets/index.ts:177-178` caps the log by entry count only: 200 entries, with no byte limit. The 2 MiB relay-frame limit still permits roughly a megabyte of address text per event, so a malicious paired wallet can grow the widget's retained strings and rendered `<pre>` into hundreds of megabytes. The same absence of count and string-length limits affects settlement namespaces and metadata at `src/core/link.ts:136-144`.
+
+Reproduction: send 200 authenticated `wc_sessionEvent` requests with increasing IDs, `event.name` equal to `accountsChanged`, and each `event.data` filled with valid 42-character addresses up to the relay frame limit.
+
+codex
+Wrote [full-report.md](/tmp/tmp.isY5DrTm5h/legs/gpt-5.6-sol/full-report.md). The reviewed tree remains unchanged.
+tokens used
+96,900
+Wrote [full-report.md](/tmp/tmp.isY5DrTm5h/legs/gpt-5.6-sol/full-report.md). The reviewed tree remains unchanged.
