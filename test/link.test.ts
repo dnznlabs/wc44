@@ -1704,3 +1704,23 @@ test('the socket closes after a pairing the wallet refused or settled on no page
     assert.deepEqual(t.socks.map(x => x.readyState), [3], how);
   }
 });
+
+test('a request the page was told had failed is not sent when the relay comes back', async () => {
+  let stall: Promise<void> | null = null, release!: () => void;
+  const relay = createMemoryRelay(), t = watched(relay), clock = createMemoryClock(AT), real = CRYPTO.crypto;
+  const crypto = { ...real, available: async () => { if (stall) await stall; return real.available(); } };
+  const link = composeWalletLink(OPTS, { store: createMemoryStore(), transport: t.transport, clock, ...CRYPTO, crypto });
+  const { uri, approval } = await link.connect();
+  const w = wallet(relay, uri, () => null);
+  await approval;
+  stall = new Promise(r => { release = r; });
+  t.socks[0]!.close(); await quiet();
+
+  const r = link.request({ method: 'eth_sendTransaction', params: [] }); r.catch(() => {});
+  clock.advance(300000);
+  await assert.rejects(r, /did not answer/);
+  stall = null; release(); await quiet();
+
+  assert.deepEqual(w.seen, []);
+  assert.equal(link.asking(), 0);
+});

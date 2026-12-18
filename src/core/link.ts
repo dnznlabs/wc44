@@ -21,6 +21,7 @@ export interface Metadata {
 }
 
 export interface Session {
+  /** The session's own chain's accounts first, then those the wallet approved on the page's other chains. */
   accounts: string[];
   chains: number[];
   chain: number;
@@ -496,7 +497,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       /* A publish can fail after the relay took the message, so the id stays for a late answer; one
          that failed before it was sent is forgotten. */
       let sent = false;
-      online().then(() => { sent = true; return publish(s.topic, body, 1108, 300, true); }).catch(e => gone(e, sent));
+      /* One the page was already told had failed is not sent late: the page may have asked again. */
+      online().then(() => { if (!waits.has(id)) throw new Error('the wallet did not answer'); sent = true; return publish(s.topic, body, 1108, 300, true); }).catch(e => gone(e, sent));
       /* The wallet was given five minutes; so is whoever waits on it. */
       const gone = (e: Error, keep?: boolean) => { const w = waits.get(id); waits.delete(id); if (!keep) delete st.reqs[id]; save(); told(); if (w) w.reject(e); };
       /* The waiter is told at five minutes; the id stays, and `asking()` stops counting it. */
