@@ -500,8 +500,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       if (st.pending) { st.pending = null; save(); const a = approval; approval = null; if (a) a.reject(new Error('the pairing was withdrawn')); }
       /* Forgotten at once, and the wallet told after: a tab closed meanwhile does not bring it back.
          `bye` takes the key before `drop` forgets it. */
-      const s = st.session; if (!s) return;
-      const told = bye(s); drop(); await told;
+      const s = st.session;
+      if (s) { const told = bye(s); drop(); await told; }
       /* Nobody needs the relay now, so it is not kept listening to this visitor. */
       if (!wanted() && ws) ws.close();
     },
