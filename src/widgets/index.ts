@@ -17,6 +17,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, part: string, text?: 
   return Object.assign(e, props);
 }
 
+/** @internal */
 interface Hub { status: string; relay: boolean | null; subs: Set<() => void>; fails: Set<(e: unknown) => void> }
 /* One set of listeners for each wallet, however many elements show it, because `Wallet.on` cannot
    stop listening. The hub also resumes the wallet's session, when the first element is given it and
@@ -41,7 +42,7 @@ function hub(w: Wallet): Hub {
 abstract class Base extends HTMLElement {
   #wallet: Wallet | null = null;
   #key = '';
-  protected readonly root: ShadowRoot = this.attachShadow({ mode: 'open' });
+  /** @internal */ protected readonly root: ShadowRoot = this.attachShadow({ mode: 'open' });
   constructor() {
     super();
     this.root.adoptedStyleSheets = [css];
@@ -64,7 +65,7 @@ abstract class Base extends HTMLElement {
   }
   /* Repaints only when what is shown would differ, so an unrelated event does not take the focus
      from under a keyboard. */
-  protected paint = (): void => {
+  /** @internal */ protected paint = (): void => {
     const w = this.#wallet, h = w && hub(w), key = w && h ? JSON.stringify(this.state(w, h)) : '';
     if (key === this.#key) return;
     this.#key = key;
@@ -72,13 +73,13 @@ abstract class Base extends HTMLElement {
     this.root.replaceChildren(...(kids.length ? [el('div', 'box', null, {}, kids)] : []));
   };
   /* Told to the page as an event, and to this wallet's logs and no other wallet's. */
-  protected fail = (e: unknown): void => {
+  /** @internal */ protected fail = (e: unknown): void => {
     if (this.#wallet) hub(this.#wallet).fails.forEach(f => f(e));
     this.dispatchEvent(new CustomEvent('wc44-error', { detail: e, bubbles: true, composed: true }));
   };
-  protected attach(_w: Wallet): void {}
-  protected abstract state(w: Wallet, h: Hub): unknown;
-  protected abstract draw(w: Wallet, h: Hub): Node[];
+  /** @internal */ protected attach(_w: Wallet): void {}
+  /** @internal */ protected abstract state(w: Wallet, h: Hub): unknown;
+  /** @internal */ protected abstract draw(w: Wallet, h: Hub): Node[];
 }
 
 /* A phone or a tablet: there a wallet is an app on the same device, which a link can open. */
@@ -96,7 +97,7 @@ class Wc44Connect extends Base {
   override connectedCallback(): void { super.connectedCallback(); this.#io.observe(this); }
   disconnectedCallback(): void { this.#io.disconnect(); }
   /* The pairing shown is the wallet's own record of one, so a reload shows the same code again. */
-  protected state(w: Wallet, h: Hub): unknown {
+  /** @internal */ protected state(w: Wallet, h: Hub): unknown {
     /* A page that has had a session pairs again only when asked: the visitor ended the last one. */
     if (w.session()) this.#tried = true;
     return [!w.session(), w.wallets(), h.relay, w.pairing()];
@@ -110,7 +111,7 @@ class Wc44Connect extends Base {
     this.#tried = true;
     Promise.all([w.resume(), w.capabilities()]).then(([s, c]) => { if (!s && c.relay && !w.pairing() && !w.wallets().length && this.wallet === w) this.#pair(w); }, () => {});
   }
-  protected draw(w: Wallet, h: Hub): Node[] {
+  /** @internal */ protected draw(w: Wallet, h: Hub): Node[] {
     if (w.session()) return [];
     this.#auto(w);
     const here = w.wallets(), uri = w.pairing(), out: Node[] = [];
@@ -141,8 +142,8 @@ class Wc44Connect extends Base {
     and relay status, the way back to the wallet while it has a request to approve, and Disconnect.
     It shows nothing while no wallet is connected. */
 class Wc44Account extends Base {
-  protected state(w: Wallet, h: Hub): unknown { return [w.session(), w.via(), w.wake(), w.asking(), h.status]; }
-  protected draw(w: Wallet, h: Hub): Node[] {
+  /** @internal */ protected state(w: Wallet, h: Hub): unknown { return [w.session(), w.via(), w.wake(), w.asking(), h.status]; }
+  /** @internal */ protected draw(w: Wallet, h: Hub): Node[] {
     const s = w.session();
     if (!s) return [];
     const { name, url, icons } = s.wallet, relay = w.via() === 'relay', wake = w.asking() && w.wake(), a = s.accounts[0] || '';
@@ -176,7 +177,7 @@ class Wc44Log extends Base {
     this.#lines.length = Math.min(this.#lines.length, 200); this.#written++;
     this.paint();
   }
-  protected override attach(w: Wallet): void {
+  /** @internal */ protected override attach(w: Wallet): void {
     /* A log given a wallet it has had before is already listening to it. */
     if (this.#had.has(w)) return;
     this.#had.add(w);
@@ -191,8 +192,8 @@ class Wc44Log extends Base {
     on('result', r => this.write('late answer', r.method, r.error ? 'refused: ' + r.error.message : JSON.stringify(r.result)));
     hub(w).fails.add(e => { if (this.wallet === w) this.write('failed', e instanceof Error ? e.message : e); });
   }
-  protected state(): unknown { return this.#written; }
-  protected draw(): Node[] { return this.#lines.length ? [el('pre', 'log', this.#lines.join('\n'))] : []; }
+  /** @internal */ protected state(): unknown { return this.#written; }
+  /** @internal */ protected draw(): Node[] { return this.#lines.length ? [el('pre', 'log', this.#lines.join('\n'))] : []; }
 }
 
 for (const [name, c] of [['wc44-connect', Wc44Connect], ['wc44-account', Wc44Account], ['wc44-log', Wc44Log]] as const) if (!customElements.get(name)) customElements.define(name, c);

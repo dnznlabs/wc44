@@ -60,7 +60,6 @@ export interface LinkOptions {
   chains: number[];
   relayUrl?: string | undefined;
   methods?: string[] | undefined;
-  ua?: string | undefined;
   retryMs?: number | undefined;
   /** How long the relay has to open a connection or answer a call, in milliseconds. Default 15000. */
   relayMs?: number | undefined;
@@ -234,7 +233,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       if (!st.rk) { st.rk = await crypto.signingKey(); save(); }
       /* A stored key that cannot sign is replaced, not kept failing every opening. */
       const jwt = await relayJwt(st.rk, relayUrl, clock, crypto, random).catch(async () => { st.rk = await crypto.signingKey(); save(); return relayJwt(st.rk, relayUrl, clock, crypto, random); });
-      const sock = transport(relayUrl + '/?auth=' + jwt + '&projectId=' + encodeURIComponent(o.projectId) + '&ua=' + encodeURIComponent(o.ua || 'wc-2/js-2.26.1/browser/walletlink'));
+      const sock = transport(relayUrl + '/?auth=' + jwt + '&projectId=' + encodeURIComponent(o.projectId) + '&ua=' + encodeURIComponent('wc-2/js-2.26.1/browser/walletlink'));
       await new Promise<void>((resolve, reject) => {
         sock.onopen = resolve; sock.onerror = () => reject(new Error('relay unreachable')); sock.onclose = e => reject(new Error('relay refused the connection' + (e && e.reason ? ': ' + e.reason : '')));
         clock.after(wait, () => { if (sock.readyState !== 1) { reject(new Error('relay unreachable')); sock.close(); } });

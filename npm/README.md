@@ -10,3 +10,5 @@ import '@dnzn/wc44/themes/dev.css'; // or light.css, or your own: a theme is a s
 ```
 
 Source, tests and the dev wallet: <https://github.com/dnznlabs/wc44>.
+
+The types `Store`, `Socket`, `Transport`, `Clock`, `Random`, `Cryptography`, `Provider`, `WalletSource` and the rest of the ports are the advanced surface: `createWallet()` and `createWalletLink()` take any of them in place of the browser's own, for a store that is not `localStorage` or a socket that is not `WebSocket`. In `0.x` a change to a port is a minor version, as any breaking change is.
