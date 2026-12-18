@@ -1,0 +1,98 @@
+# A tag `v<version>` stages that version on npm, with provenance, and nothing else does (M03
+# criterion 8). It is staged, not published: a maintainer of the scope approves it with 2FA
+# (`npm stage approve`, or the package's "Staged Packages" tab), so no workflow alone can put a
+# version on the registry. Any step that fails stages nothing.
+#
+# The first version has no package to set a trusted publisher on, so it goes out with a granular,
+# stage-only token in the secret NPM_TOKEN. Once the trusted publisher is set up the secret is deleted,
+# and the same step stages by OIDC with no token.
+#
+# The approval is a gate only under two npm settings, both the scope owner's (M03 criterion 8): the
+# token has no 2FA bypass, with the package's publishing access set to require 2FA and disallow
+# tokens once it exists; and the trusted publisher allows staging only, never direct publishing.
+# The actions are pinned by commit: this job can mint an OIDC token and, the first time, holds the
+# npm token.
+name: publish
+
+on:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Provenance, and trusted publishing once it is set up.
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      # Only what was merged: a tag on a commit that is not on main stages nothing.
+      - name: The tagged commit is on main
+        run: git merge-base --is-ancestor HEAD origin/main
+
+      - name: The tag is the package's version
+        shell: bash
+        run: |
+          set -eo pipefail
+          want="v$(jq -r .version npm/package.json)"
+          if [ "$GITHUB_REF_NAME" != "$want" ]; then
+            echo "tag $GITHUB_REF_NAME is not $want, the version in npm/package.json"
+            exit 1
+          fi
+
+      - uses: jetify-com/devbox-install-action@8c6a66ed6273138b1915457069de78cb52fe3bd7 # v0.15.0
+        with:
+          devbox-version: 0.22.0
+          enable-cache: true
+
+      - name: Install dependencies, none of them for run time
+        shell: bash
+        run: |
+          set -eo pipefail
+          devbox run -- npm ci
+          test "$(devbox run -- npm ls --omit=dev --parseable | wc -l)" -eq 1
+
+      - name: Install the browser
+        run: devbox run -- npx playwright-core install --with-deps chromium-headless-shell
+
+      - name: make check
+        run: devbox run -- make check
+
+      - name: make size
+        run: devbox run -- make size
+
+      # Criterion 6: the scoped files are, byte for byte, what the newest audit read.
+      - name: The code is what the newest audit read
+        run: devbox run -- node tools/audited.ts
+
+      - name: The working tree is unchanged
+        shell: bash
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            git status --porcelain
+            exit 1
+          fi
+
+      # With NPM_TOKEN set the token stages; with it deleted, npm takes the OIDC token instead.
+      - name: Stage on npm, with provenance
+        shell: bash
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -eo pipefail
+          if [ -n "$NPM_TOKEN" ]; then
+            printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$RUNNER_TEMP/.npmrc"
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/.npmrc"
+          fi
+          devbox run -- npm stage publish ./npm --provenance --access public
