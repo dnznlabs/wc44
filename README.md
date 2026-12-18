@@ -62,10 +62,10 @@ make help           # List every command
 
 ### Local setup
 
-1. **devbox and nix.** Every command runs through devbox (`devbox run -- make <target>`, or inside `devbox shell`). `devbox add` and the first install talk to the nix daemon, whose socket only the `nix-users` group can open: a user added to that group needs a new login, or `newgrp nix-users`, before it applies.
+1. **Prerequisites: [devbox](https://www.jetify.com/devbox) and [direnv](https://direnv.net).** devbox pins every tool the project uses. direnv, through `.envrc`, enters the devbox environment and loads `.envrc.local` when a shell enters the directory (`direnv allow` once). Without it, run each command as `devbox run -- make <target>`.
 2. **`make init`**, once: the git hooks and the devbox environment.
 3. **`make browsers`**, once, for `make e2e`: Playwright's Chromium. Where it cannot launch, point `WC44_CHROMIUM` at another Chromium binary.
-4. **`.envrc.local`**, untracked, for the values below. `make serve` sources it; direnv loads it only in an interactive shell.
+4. **`.envrc.local`**, untracked, for the values below. direnv loads it in an interactive shell, and `make serve` sources it itself, so it works under `devbox run` too.
 5. **`make serve`**: the dev site, rebuilt on a change under `src/`, and the tunnel when it is configured.
 
 | Variable in `.envrc.local` | What it does |
