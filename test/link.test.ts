@@ -1116,9 +1116,10 @@ test('an older event of one kind is still applied after a newer one of another',
   w.send(event(90, 'accountsChanged', ['eip155:1:' + OTHER]), 1110);
   await until(() => seen.length);
   w.send(event(80, 'chainChanged', 8453), 1110);
-  await until(() => seen.length === 2);
+  await until(() => seen.length >= 2);
 
-  assert.deepEqual(seen, [[OTHER], 8453]);
+  /* The wallet's move also drops the list it gave for chain 1, which is announced after. */
+  assert.deepEqual(seen.slice(0, 2), [[OTHER], 8453]);
 });
 
 test('a session shows the accounts on its own chain first, and none on a chain the page did not give', async () => {
@@ -1575,4 +1576,88 @@ test('the session handed to the page is a copy', async () => {
 
   assert.deepEqual(link.session()!.accounts, [ADDR]);
   assert.notEqual(link.session()!.wallet.name, 'x');
+});
+
+test('a pairing that lapsed while the timers slept is rejected by the resume', async () => {
+  let t = AT;
+  const relay = createMemoryRelay(), clock: Clock = { now: () => t, after: () => {} };
+  const link = composeWalletLink(OPTS, { store: createMemoryStore(), transport: relay.transport, clock, ...CRYPTO });
+  link.on('error', () => {});
+  const { approval } = await link.connect();
+  t += 301000;
+
+  await link.resume();
+
+  await assert.rejects(Promise.race([approval, quiet().then(() => 'still waiting')]), /the pairing expired/);
+});
+
+test('a bare account is taken only when the event names the session\'s chain', async () => {
+  const { link, w } = await settled();
+  await link.switch(8453);
+  const seen: string[][] = []; link.on('accounts', a => seen.push(a));
+
+  w.send(event(900, 'accountsChanged', [OTHER]), 1110);
+  w.send({ ...event(901, 'accountsChanged', [THIRD]), params: { event: { name: 'accountsChanged', data: [THIRD] }, chainId: 'eip155:8453' } }, 1110);
+  await until(() => seen.length);
+  await quiet();
+
+  assert.deepEqual(seen, [[THIRD]]);
+});
+
+test('a session lists only the page\'s chains, and hands out copies of its accounts', async () => {
+  const { link, w } = await settled({ accounts: ['eip155:1:' + ADDR, 'eip155:10:' + THIRD] });
+  const seen: string[][] = []; link.on('accounts', a => { a.push('changed'); seen.push(a); });
+
+  w.send(event(910, 'accountsChanged', ['eip155:1:' + OTHER]), 1110);
+  await until(() => seen.length);
+
+  assert.deepEqual(link.session()!.chains, [1]);
+  assert.deepEqual(link.session()!.accounts, [OTHER]);
+});
+
+test('the socket closes once the wallet ends the session', async () => {
+  const relay = createMemoryRelay(), t = watched(relay);
+  const link = composeWalletLink(OPTS, { store: createMemoryStore(), transport: t.transport, clock: createSystemClock(), ...CRYPTO });
+  const { uri, approval } = await link.connect();
+  const w = wallet(relay, uri, () => null);
+  await approval;
+
+  w.send({ id: 950, jsonrpc: '2.0', method: 'wc_sessionDelete', params: { code: 6000, message: 'bye' } }, 1112);
+  await until(() => link.session() === null);
+  await quiet();
+
+  assert.deepEqual(t.socks.map(x => x.readyState), [3]);
+});
+
+test('a disconnect while the keys are made withdraws the pairing before it is offered', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>(r => { release = r; }), relay = createMemoryRelay(), real = CRYPTO.crypto;
+  const crypto = { ...real, agreementKey: async () => { await gate; return real.agreementKey(); } };
+  const link = composeWalletLink(OPTS, { store: createMemoryStore(), transport: relay.transport, clock: createSystemClock(), ...CRYPTO, crypto });
+  const c = link.connect(); c.catch(() => {});
+
+  await link.disconnect(); release();
+
+  await assert.rejects(c, /withdrawn/);
+  assert.equal(link.pairing(), null);
+  assert.deepEqual(relay.published, []);
+});
+
+test('a request that cannot be sent is refused at once and not counted as waiting', async () => {
+  const { link } = await settled();
+
+  const r = link.request({ method: 'personal_sign', params: [1n] });
+
+  await assert.rejects(r);
+  assert.equal(link.asking(), 0);
+});
+
+test('a request sends its params as they were when it was made', async () => {
+  const { link, w } = await settled();
+  const params = ['0xabc', ADDR];
+
+  const r = link.request({ method: 'personal_sign', params }); params[0] = '0xdef';
+  await r;
+
+  assert.deepEqual(w.params, [['0xabc', ADDR]]);
 });

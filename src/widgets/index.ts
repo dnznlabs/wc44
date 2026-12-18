@@ -123,7 +123,7 @@ class Wc44Connect extends Base {
       /* The code is this library's own SVG text, built from the pairing link and nothing else. */
       out.push(el('span', 'label', 'Scan with a phone wallet'), el('div', 'code', null, { innerHTML: qrSvg(uri) }));
       if (phone()) { out.push(el('span', 'label', 'Or, on this phone, open the pairing in')); for (const l of w.links(uri)) out.push(el('a', 'link', l.name, { href: l.href })); }
-      out.push(el('button', 'copy', 'Copy the pairing link', { onclick: () => { navigator.clipboard.writeText(uri).catch(this.fail); } }));
+      out.push(el('button', 'copy', 'Copy the pairing link', { onclick: () => { Promise.resolve().then(() => navigator.clipboard.writeText(uri)).catch(this.fail); } }));
     }
     return out;
   }
@@ -148,7 +148,8 @@ class Wc44Account extends Base {
     if (!s) return [];
     const { name, url, icons } = s.wallet, relay = w.via() === 'relay', wake = w.asking() && w.wake(), a = s.accounts[0] || '';
     const copy = el('button', 'copy-account', null, { innerHTML: COPY, title: 'Copy the account', ariaLabel: 'Copy the account', onclick: () => {
-      navigator.clipboard.writeText(a).then(() => { copy.dataset['ok'] = ''; setTimeout(() => { delete copy.dataset['ok']; }, 1200); }, this.fail);
+      /* Outside a secure context there is no clipboard, and that is an error the page hears too. */
+      Promise.resolve().then(() => navigator.clipboard.writeText(a)).then(() => { copy.dataset['ok'] = ''; setTimeout(() => { delete copy.dataset['ok']; }, 1200); }, this.fail);
     } });
     const row = (label: string, ...kids: Node[]) => el('div', 'row', null, {}, [el('span', 'label', label), ...kids]);
     return [

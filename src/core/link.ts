@@ -186,7 +186,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   /* A closed client writes nothing: a newer one may own the record now. */
   const save = () => { if (closed) return; try { store.set(JSON.stringify(st)); } catch (e) { emit('error', e as Error); } };
 
-  let ws: Socket | null = null, opening: Promise<void> | null = null, rid = 0, seq = 0, closed = false, retrying = false, delay = 0, taking = 0, badLen = 0;
+  let ws: Socket | null = null, opening: Promise<void> | null = null, quits = 0, rid = 0, seq = 0, closed = false, retrying = false, delay = 0, taking = 0, badLen = 0;
   const early: Wire[] = [];
   const wait = o.relayMs || 15000;
   const calls = new Map<string, Waiter>(), waits = new Map<number, Waiter>(), seen = new Set<string>(), bad = new Set<string>();
@@ -216,6 +216,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
      each time until the wallet is heard from again. A phone drops the socket while the wallet app is in front, and
      the relay hands over what it held. */
   const wanted = () => !closed && (waits.size > 0 || !!live() || !!(st.pending && st.pending.expiry > secs()));
+  /* Nobody needs the relay now, so it is not kept listening to this visitor. */
+  const idle = () => { if (!wanted() && ws) ws.close(); };
   function again(): void {
     if (retrying || !wanted()) return;
     retrying = true; delay = Math.min(delay * 2 || o.retryMs || 1000, 30000);
@@ -389,18 +391,22 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       const ev = q.event || {}, chain = Number.isSafeInteger(ev.data) || /^(0x[0-9a-f]{1,13}|\d{1,15})$/i.test(str(ev.data) || '') ? Number(ev.data) : 0;
       /* MetaMask adds the network it is on to every session and announces it at once, asked for or
          not. Following it would send a testnet page's transactions to mainnet. */
-      if (ev.name === 'chainChanged' && asked(chain) && chainsOf(s).includes(chain)) move(s, chain);
-      if (ev.name === 'accountsChanged') { /* Bare, or as CAIP-10 on one of the page's chains in the session, as the namespaces are read. */
-        const a = (Array.isArray(ev.data) ? ev.data : []).map((a: unknown) => { const c = caip(a); return c ? (asked(c[0]) && chainsOf(s).includes(c[0]) ? c[1] : '') : String(a); }).filter((a: string) => ACCOUNT.test(a)); if (a.length) { s.accounts = a; save(); emit('accounts', a); } }
+      /* A list an `accountsChanged` gave was for the chain the wallet left. */
+      if (ev.name === 'chainChanged' && asked(chain) && chainsOf(s).includes(chain)) move(s, chain, true);
+      if (ev.name === 'accountsChanged') {
+        /* As CAIP-10 on one of the page's chains in the session, as the namespaces are read; bare
+           only when the event says it is for the session's own chain. */
+        const here = /^eip155:(\d{1,15})$/.exec(str(q.chainId) || ''), bare = !!here && Number(here[1]) === s.chain;
+        const a = (Array.isArray(ev.data) ? ev.data : []).map((a: unknown) => { const c = caip(a); return c ? (asked(c[0]) && chainsOf(s).includes(c[0]) ? c[1] : '') : bare ? String(a) : ''; }).filter((a: string) => ACCOUNT.test(a)); if (a.length) { s.accounts = a; save(); emit('accounts', accountsOf(s)); } }
       save(); await reply();
-    } else if (m.method === 'wc_sessionDelete') { const r = reply().catch(() => {}); drop(); await r; }
+    } else if (m.method === 'wc_sessionDelete') { const r = reply().catch(() => {}); drop(); await r; idle(); }
   }
   function settle(session: Session | null, err?: Error): void { const a = approval; approval = null; if (a) { if (err) a.reject(err); else a.resolve(session!); } if (session) emit('session', session); else if (err) emit('error', err); }
   const bye = (s: Record_) => publish(s.topic, { id: payloadId(), jsonrpc: '2.0', method: 'wc_sessionDelete', params: { code: 6000, message: 'User disconnected.' } }, 1112, 86400).catch(() => {});
   /* A session ends at its expiry by a timer, so reading it never changes it. A timer left over from before an extension finds the session not yet due. */
   const over = (s: Record_) => s.expiry! <= secs();
   const timed = new WeakMap<Record_, number>();
-  const ends = (s: Record_) => { if (timed.get(s) === s.expiry) return; timed.set(s, s.expiry!); clock.after(Math.min(Math.max(0, s.expiry! - secs()) * 1000 + 1000, 2147483647), () => { if (timed.get(s) === s.expiry) timed.delete(s); if (st.session === s) { if (over(s)) drop(); else ends(s); } }); };
+  const ends = (s: Record_) => { if (timed.get(s) === s.expiry) return; timed.set(s, s.expiry!); clock.after(Math.min(Math.max(0, s.expiry! - secs()) * 1000 + 1000, 2147483647), () => { if (timed.get(s) === s.expiry) timed.delete(s); if (st.session === s) { if (over(s)) { drop(); idle(); } else ends(s); } }); };
   /* A move of chain can put another account first, and then that is announced too. */
   function move(s: Record_, chain: number, page?: boolean): void {
     if (s.chain === chain) return;
@@ -414,8 +420,9 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   /* Read through the check again, since a record may have been stored before there was one. */
   const eip = (s: Record_) => ((s.namespaces && s.namespaces.eip155 && s.namespaces.eip155.accounts) || []).map(caip).filter(a => !!a);
   /* The session's own chain's accounts first, and only those on the page's chains. */
-  const accountsOf = (s: Record_) => s.accounts || [...new Set(eip(s).filter(a => asked(a[0])).sort((a, b) => +(b[0] === s.chain) - +(a[0] === s.chain)).map(a => a[1]))];
-  const chainsOf = (s: Record_) => [...new Set(eip(s).map(a => a[0]))];
+  const accountsOf = (s: Record_) => s.accounts ? [...s.accounts] : [...new Set(eip(s).filter(a => asked(a[0])).sort((a, b) => +(b[0] === s.chain) - +(a[0] === s.chain)).map(a => a[1]))];
+  /* Only the page's chains: one the wallet added on its own can be neither switched to nor asked on. */
+  const chainsOf = (s: Record_) => [...new Set(eip(s).map(a => a[0]).filter(asked))];
   const live = () => { const s = st.session; return s && s.settled && !over(s) ? s : null; };
   /* A copy throughout: the page may sort or edit what it is given without touching the session. */
   const view = (): Session | null => { const s = live(); return s ? JSON.parse(JSON.stringify({ accounts: accountsOf(s), chains: chainsOf(s), chain: s.chain!, wallet: s.peer || {}, expiry: s.expiry })) : null; };
@@ -427,18 +434,24 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     async resume() {
       const s = st.session;
       /* A pairing that expired while the page was away takes the session it was waiting on with it. */
-      if (st.pending && st.pending.expiry < secs()) { st.pending = null; if (s && !s.settled) st.session = null; }
+      const lapsed = !!st.pending && st.pending.expiry < secs();
+      if (lapsed) { st.pending = null; if (s && !s.settled) st.session = null; }
       /* One that ended while the page slept ends as the timer would have ended it, and says so. */
       if (s && s.settled) { if (over(s)) drop(); else ends(s); }
       if (!st.session) st.reqs = {};
       save();
-      if (st.session || st.pending) await online();
+      /* Its timer, which a phone may have held back, no longer matches: whoever waits is told here. */
+      if (lapsed) settle(null, new Error('the pairing expired'));
+      if (st.session || st.pending) await online(); else idle();
       return view();
     },
     async connect() {
+      /* A disconnect while the keys are made withdraws this pairing before it exists. */
+      const q = quits;
       await able();
       const key = hex(random(32)), topic = hex(await crypto.sha256(unhex(key))), kp = await crypto.agreementKey(), id = payloadId();
       const expiry = secs() + 300;
+      if (q !== quits) throw new Error('the pairing was withdrawn');
       /* Whoever was waiting on the pairing or the session this one replaces is told so. */
       const was = approval; approval = null; if (was) was.reject(new Error('a new pairing was started')); waits.forEach(w => w.reject(new Error('the wallet disconnected'))); waits.clear();
       /* A session this pairing replaces is ended with its wallet, and the page is told, as by `disconnect()`. */
@@ -447,7 +460,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       if (ended) emit('disconnect');
       const done = new Promise<Session>((resolve, reject) => { approval = { resolve, reject }; });
       done.catch(() => {});
-      clock.after(300000, () => { if (st.pending && st.pending.id === id) { st.pending = null; if (st.session && !st.session.settled) st.session = null; save(); settle(null, new Error('the pairing expired')); } });
+      clock.after(300000, () => { if (st.pending && st.pending.id === id) { st.pending = null; if (st.session && !st.session.settled) st.session = null; save(); settle(null, new Error('the pairing expired')); idle(); } });
       try {
         await online(); await rpc('irn_subscribe', { topic });
         if (!st.pending || st.pending.id !== id) throw new Error('a new pairing was started');
@@ -474,13 +487,17 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       const s = live(); if (!s) return Promise.reject(new Error('no wallet connected'));
       if (chain !== undefined && !(asked(chain) && chainsOf(s).includes(chain))) return Promise.reject(new Error('the wallet has not approved chain ' + chain));
       /* Kept past its five minutes, so a late answer still arrives as `result`; only the newest fifty. */
-      const id = payloadId(), ids = Object.keys(st.reqs); st.reqs[id] = method;
+      const id = payloadId();
+      /* Read now, as the page passed it, and refused now if it cannot be sent at all. */
+      let body: unknown; try { body = JSON.parse(JSON.stringify({ id, jsonrpc: '2.0', method: 'wc_sessionRequest', params: { request: { method, params, expiryTimestamp: secs() + 300 }, chainId: 'eip155:' + (chain === undefined ? s.chain : chain) } })); } catch (e) { return Promise.reject(e); }
+      const ids = Object.keys(st.reqs); st.reqs[id] = method;
       if (ids.length > 49) delete st.reqs[ids.sort((a, b) => +a - +b)[0]!];
       save(); told();
       const p = new Promise((resolve, reject) => waits.set(id, { resolve, reject }));
-      publish(s.topic, { id, jsonrpc: '2.0', method: 'wc_sessionRequest', params: { request: { method, params, expiryTimestamp: secs() + 300 }, chainId: 'eip155:' + (chain === undefined ? s.chain : chain) } }, 1108, 300, true)
-        /* A publish can fail after the relay took the message, so the id stays for a late answer. */
-        .catch(e => gone(e, true));
+      /* A publish can fail after the relay took the message, so the id stays for a late answer; one
+         that failed before it was sent is forgotten. */
+      let sent = false;
+      online().then(() => { sent = true; return publish(s.topic, body, 1108, 300, true); }).catch(e => gone(e, sent));
       /* The wallet was given five minutes; so is whoever waits on it. */
       const gone = (e: Error, keep?: boolean) => { const w = waits.get(id); waits.delete(id); if (!keep) delete st.reqs[id]; save(); told(); if (w) w.reject(e); };
       /* The waiter is told at five minutes; the id stays, and `asking()` stops counting it. */
@@ -496,14 +513,14 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     },
     close() { closed = true; if (ws) ws.close(); },
     async disconnect() {
+      quits++;
       /* A pairing still on offer goes too: its link stops being worth anything to whoever holds it. */
       if (st.pending) { st.pending = null; save(); const a = approval; approval = null; if (a) a.reject(new Error('the pairing was withdrawn')); }
       /* Forgotten at once, and the wallet told after: a tab closed meanwhile does not bring it back.
          `bye` takes the key before `drop` forgets it. */
       const s = st.session;
       if (s) { const told = bye(s); drop(); await told; }
-      /* Nobody needs the relay now, so it is not kept listening to this visitor. */
-      if (!wanted() && ws) ws.close();
+      idle();
     },
   };
 }
