@@ -39,7 +39,7 @@ Every command runs from the repo root through `devbox run --`. Baseline at `09ef
 - **The Reown project**, criterion 7: created under an account of the Product Owner's choosing.
 - **The npm scope:** `@dnzn` is the Product Owner's on npm (2026-12-17). Still theirs: the first version, staged by hand and approved, the package's publishing access ("Require two-factor authentication and disallow tokens"), and the trusted publisher afterwards (`--allow-stage-publish` only). Only the scope's owner can do these.
 - **The first version number:** `0.1.0`, ruled 2026-12-17.
-- **The door**, criterion 9: closed at first, ruled 2026-12-17. Issues and pull requests from outsiders are off on the first day, and private vulnerability reporting is the way in until the Product Owner opens them.
+- **The door**, criterion 9: closed at first, ruled 2026-12-17. Issues and pull requests from outsiders are off on the first day, and private vulnerability reporting is the way in until the Product Owner opens them. **Ruled 2026-12-18: the same as the organisation's other public repositories**, by the organisation's interaction limit, collaborators only, which a public repository inherits with nothing set on it; it expires 2027-05-27 and the Product Owner renews it. Issues stay enabled for collaborators, and forking follows from being public. Private vulnerability reporting is switched on when the repository goes public, as on gw44 and dxkit; GitHub refuses it on a private one.
 - **Making the repository public**, criterion 9: the Product Owner's action, after criteria 1 to 8.
 - **The tag**, criterion 10: the Product Owner's word to push it.
 - **One phone**, criterion 12.
