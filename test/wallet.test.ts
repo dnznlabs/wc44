@@ -671,3 +671,23 @@ test('a browser session handed to the page is a copy', async () => {
   assert.equal(wallet.session()!.chain, 11155111);
   assert.deepEqual(wallet.session()!.accounts, [ADDR]);
 });
+
+test('a store that refuses every write still connects a browser wallet and says so', async () => {
+  const { p } = provider();
+  const store = { get: () => null, set: () => { throw new Error('full'); } };
+  const wallet = composeWallet(OPTS, { store, transport: createMemoryRelay().transport, clock: createSystemClock(), wallets: createMemoryWallets([ext(p)]), ...CRYPTO });
+  const seen: string[] = []; wallet.on('session', () => seen.push('session')); wallet.on('error', () => seen.push('error'));
+
+  const s = await (await wallet.connect('example.fake')).approval;
+
+  assert.deepEqual(s.accounts, [ADDR]);
+  assert.deepEqual(seen, ['error', 'session']);
+});
+
+test('a browser request naming a chain of 0 or NaN is refused', async () => {
+  const { p } = provider();
+  const { wallet } = setup([ext(p)]);
+  await (await wallet.connect('example.fake')).approval;
+
+  for (const chain of [0, NaN]) await assert.rejects(wallet.request({ method: 'personal_sign', chain }), /not /);
+});

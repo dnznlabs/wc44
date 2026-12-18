@@ -148,14 +148,14 @@ const HEX = /^[0-9a-f]{64}$/, B64 = /^[A-Za-z0-9+/]{40,200}={0,2}$/, WEEK = 6048
 const stored = (text: string | null): State | null => {
   let v: any; try { v = JSON.parse(text || ''); } catch { return null; }
   const keyed = (r: any) => !r || (HEX.test(r.topic) && HEX.test(r.key));
-  return v && typeof v == 'object' && v.reqs && typeof v.reqs == 'object' && keyed(v.pending) && keyed(v.session)
+  return v && typeof v == 'object' && v.reqs && typeof v.reqs == 'object' && keyed(v.pending) && keyed(v.pending && v.pending.session) && keyed(v.session)
     && (!v.pending || (Number.isSafeInteger(v.pending.id) && Number.isSafeInteger(v.pending.expiry) && typeof v.pending.priv == 'string'))
     && (!v.session || !v.session.settled || (Number.isSafeInteger(v.session.chain) && Number.isSafeInteger(v.session.expiry)))
     && (!v.session || !v.session.done || (Array.isArray(v.session.done) && v.session.done.length <= 50 && v.session.done.every(Number.isSafeInteger)))
     && (!v.session || v.session.last === undefined || (v.session.last && typeof v.session.last == 'object' && Object.values(v.session.last).every(Number.isSafeInteger)))
     /* An unsettled session is only ever the far end of a pairing still waiting. */
     && (!v.session || v.session.settled || !!v.pending)
-    && !Array.isArray(v.reqs) && Object.values(v.reqs).every(m => typeof m == 'string')
+    && !Array.isArray(v.reqs) && Object.keys(v.reqs).length <= 50 && Object.entries(v.reqs).every(([id, m]) => /^[1-9]\d{0,15}$/.test(id) && Number.isSafeInteger(+id) && typeof m == 'string')
     && (!v.rk || (B64.test(v.rk.pub) && B64.test(v.rk.priv))) ? { rk: v.rk || null, pending: v.pending || null, session: v.session && kept(v.session), reqs: v.reqs } : null;
 };
 /* What a session shows goes through the checks it passed on the wire again, since the record may
@@ -231,7 +231,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     opening = (async () => {
       await able();
       if (!st.rk) { st.rk = await crypto.signingKey(); save(); }
-      const jwt = await relayJwt(st.rk, relayUrl, clock, crypto, random);
+      /* A stored key that cannot sign is replaced, not kept failing every opening. */
+      const jwt = await relayJwt(st.rk, relayUrl, clock, crypto, random).catch(async () => { st.rk = await crypto.signingKey(); save(); return relayJwt(st.rk, relayUrl, clock, crypto, random); });
       const sock = transport(relayUrl + '/?auth=' + jwt + '&projectId=' + encodeURIComponent(o.projectId) + '&ua=' + encodeURIComponent(o.ua || 'wc-2/js-2.26.1/browser/walletlink'));
       await new Promise<void>((resolve, reject) => {
         sock.onopen = resolve; sock.onerror = () => reject(new Error('relay unreachable')); sock.onclose = e => reject(new Error('relay refused the connection' + (e && e.reason ? ': ' + e.reason : '')));
@@ -253,7 +254,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       if (topics.length) {
         /* A socket that could not subscribe would hear nothing: it is closed, so the loop opens another. */
         await rpc('irn_batchSubscribe', { topics }).catch(e => { sock.close(); throw e; });
-        const got = await rpc('irn_batchFetchMessages', { topics }).catch(() => null) as { messages?: unknown } | null;
+        /* Nor one that could not say what it held: the loop opens another and asks again. */
+        const got = await rpc('irn_batchFetchMessages', { topics }).catch(e => { sock.close(); throw e; }) as { messages?: unknown } | null;
         held = got && Array.isArray(got.messages) ? got.messages : [];
       }
       emit('status', 'online');
@@ -278,7 +280,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       message(p.params.data.topic, p.params.data.message).catch(e => emit('error', e));
     } else if (calls.has(String(p.id))) {
       const c = calls.get(String(p.id))!; calls.delete(String(p.id));
-      if (p.error) c.reject(new Error(p.error.message || 'relay error')); else c.resolve(p.result);
+      /* Built from text only: an error the relay shaped to throw would leave the call unsettled. */
+      if (p.error) c.reject(fail(p.error.message, 'relay error')); else c.resolve(p.result);
     }
   }
 
@@ -363,7 +366,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       /* The page is told before the answer goes out, so a relay that fails it cannot leave the approval waiting. */
       /* A store that refuses the record does not stop the wallet being answered. */
       st.pending = null; ends(s); settle(view()); save();
-      for (const x of early.splice(0)) await request(topic, x);
+      for (const x of early.splice(0)) await request(topic, x).catch(e => emit('error', e));
       await reply();
     } else if (m.method === 'wc_sessionUpdate') {
       /* An update naming no valid account is ignored, unanswered: applying it would leave a session with nobody in it. */
@@ -388,7 +391,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       if (ev.name === 'accountsChanged') { /* Bare, or as CAIP-10 on one of the session's own chains. */
         const a = (Array.isArray(ev.data) ? ev.data : []).map((a: unknown) => { const c = caip(a); return c ? (chainsOf(s).includes(c[0]) ? c[1] : '') : String(a); }).filter((a: string) => ACCOUNT.test(a)); if (a.length) { s.accounts = a; save(); emit('accounts', a); } }
       save(); await reply();
-    } else if (m.method === 'wc_sessionDelete') { await reply().catch(() => {}); if (st.session === s) drop(); }
+    } else if (m.method === 'wc_sessionDelete') { const r = reply().catch(() => {}); drop(); await r; }
   }
   function settle(session: Session | null, err?: Error): void { const a = approval; approval = null; if (a) { if (err) a.reject(err); else a.resolve(session!); } if (session) emit('session', session); else if (err) emit('error', err); }
   const bye = (s: Record_) => publish(s.topic, { id: payloadId(), jsonrpc: '2.0', method: 'wc_sessionDelete', params: { code: 6000, message: 'User disconnected.' } }, 1112, 86400).catch(() => {});
@@ -420,7 +423,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       const s = st.session;
       /* A pairing that expired while the page was away takes the session it was waiting on with it. */
       if (st.pending && st.pending.expiry < secs()) { st.pending = null; if (s && !s.settled) st.session = null; }
-      if (s && s.settled) { if (over(s)) st.session = null; else ends(s); }
+      /* One that ended while the page slept ends as the timer would have ended it, and says so. */
+      if (s && s.settled) { if (over(s)) drop(); else ends(s); }
       if (!st.session) st.reqs = {};
       save();
       if (st.session || st.pending) await online();
@@ -487,10 +491,10 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     async disconnect() {
       /* A pairing still on offer goes too: its link stops being worth anything to whoever holds it. */
       if (st.pending) { st.pending = null; save(); const a = approval; approval = null; if (a) a.reject(new Error('the pairing was withdrawn')); }
+      /* Forgotten at once, and the wallet told after: a tab closed meanwhile does not bring it back.
+         `bye` takes the key before `drop` forgets it. */
       const s = st.session; if (!s) return;
-      await bye(s);
-      /* A session that replaced this one while the wallet was told is not this one to end. */
-      if (st.session === s) drop();
+      const told = bye(s); drop(); await told;
     },
   };
 }
