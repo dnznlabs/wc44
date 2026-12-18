@@ -31,6 +31,8 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    outputs:
+      fresh: ${{ steps.npm.outputs.fresh }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -50,6 +52,20 @@ jobs:
           if ! git merge-base --is-ancestor HEAD origin/main; then
             echo "tag $TAG is on a commit that is not on main" >&2
             exit 1
+          fi
+
+      # A tag on a version already on npm, such as 0.1.0 published by hand, runs the checks and
+      # stages nothing. A registry that does not answer reads as not published; the stage then fails.
+      - name: Is the version already on npm
+        id: npm
+        run: |
+          set -euo pipefail
+          version=$(jq -r .version npm/package.json)
+          if [ -n "$(npm view "@dnzn/wc44@$version" version 2>/dev/null)" ]; then
+            echo "@dnzn/wc44@$version is already on npm: nothing will be staged"
+            echo fresh=false >> "$GITHUB_OUTPUT"
+          else
+            echo fresh=true >> "$GITHUB_OUTPUT"
           fi
 
       - uses: jetify-com/devbox-install-action@8c6a66ed6273138b1915457069de78cb52fe3bd7 # v0.15.0
@@ -97,6 +113,7 @@ jobs:
 
   publish:
     needs: check
+    if: needs.check.outputs.fresh == 'true'
     runs-on: ubuntu-latest
     environment: npm
     permissions:
