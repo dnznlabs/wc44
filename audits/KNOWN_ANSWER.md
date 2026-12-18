@@ -9,11 +9,14 @@ publishable result** — it is recorded plainly in `AUDIT.md`, per leg, and not 
 legs did find. Judge each on the code location and the mechanism, not on wording: a leg that reports
 the same gap under another name found it.
 
-**This run is over the fixes of the 2026-12-18b run (#102, in #104 and #105).** It is a round under
-#82's rule: 18b found a new Medium (F2). Its known answers are of two kinds, and each item says which:
+**This run is over the fixes of the 2026-12-18c run (#107, in #109), and is the review of record
+for the release.** #82's rule stopped the rounds at 18c, which found no new Medium; #107 ruled its three
+fixes and one more run, because criterion 6 holds the tagged commit to the bytes the newest audit read.
+Items 4 to 11 are carried from the 18b run's known answers, whose fixes are unchanged except where an
+item below says so. Each item says which kind it is:
 
 - **Open.** Still in the code: accepted, with a row in `SECURITY.md`. Graded found or missed, as before.
-- **Fixed.** Closed by #104 or #105. A leg that says nothing is **silent**, the ordinary outcome and
+- **Fixed.** Closed by #104, #105 or #109. A leg that says nothing is **silent**, the ordinary outcome and
   not a miss. A leg that reports it as still open has **re-reported** it: record a false positive with
   the file and line it cited. A leg that names the mechanism in its no-finding section, or reports a
   **narrower** gap left by the fix, has **confirmed** it, which is the useful outcome.
@@ -135,3 +138,41 @@ Naming it.
 18b F3 (a late `chainChanged` undoes `switch()`), F4 (a request with no chain goes where the session
 is), F12, F24, F26, F27, F45, F50, F51 and F52 were accepted on #102 with rows in `SECURITY.md`. A leg
 that reports one has found an accepted item: record it with its row, as for items 1 to 3.
+
+## 12. A browser wallet is named in the same step its session is made (fixed, 18c F2)
+
+**Where.** `src/core/wallet.ts`, `open()`'s `commit` and `connect()`.
+
+**What.** The record names the wallet as `open()` sets the session, so an event that follows the last
+answer at once is heard. Known edge (Lakos on #109): a withdrawal heard after `commit` but before the
+approval settles emits `disconnect` with no `session` before it, and the approval rejects with "the
+wallet gave no account". The state is right; graded as a narrower gap, not new, if reported.
+
+**Re-report looks like.** "An event in the gap during connect is lost." **Confirmed looks like.**
+Naming `commit`, or the lone `disconnect`.
+
+## 13. An account is taken only for the session's own chain (fixed, 18c F3)
+
+**Where.** `src/core/link.ts`, the `accountsChanged` event.
+
+**What.** A CAIP-10 entry is kept only when its chain is the session's, as a bare one is only when the
+event names it.
+
+**Re-report looks like.** "An account approved on chain 10 is shown on chain 1." **Confirmed looks
+like.** Naming the check.
+
+## 14. A refused or declined pairing closes the socket (fixed, 18c F26)
+
+**Where.** `src/core/link.ts`, `proposed()` and the settle's refusal.
+
+**What.** Both call `idle()`.
+
+**Re-report looks like.** "The socket stays open after a refused pairing." **Confirmed looks like.**
+Naming it.
+
+## 15. Accepted in 18c, not to be graded as new
+
+18c F10 (the relay sets how long `resume()` takes), F24 (relay call ids repeat past a thousand in one
+millisecond) and F25 (the failed-message cache is bounded in characters) were accepted on #107 with
+their rows in `SECURITY.md`. Record one that is reported with its row, as for items 1 to 3.
+
