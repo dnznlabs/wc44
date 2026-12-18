@@ -558,3 +558,45 @@ test('discovery lists at most twenty wallets', () => {
 
   assert.equal(wallets.list().length, 20);
 });
+
+test('a browser wallet the record names but which is gone, or which withdrew every account, does not end a relay session', async () => {
+  for (const how of ['gone', 'withdrawn'] as const) {
+    const { p, fire } = provider();
+    const relay = createMemoryRelay(), store = createMemoryStore(how === 'gone' ? JSON.stringify({ via: 'gone.wallet', wc: null }) : undefined);
+    const wallet = composeWallet(OPTS, { store, transport: relay.transport, clock: createSystemClock(), wallets: createMemoryWallets([ext(p)]), ...CRYPTO });
+    if (how === 'gone') await wallet.resume();
+    else { await (await wallet.connect('example.fake')).approval; fire('accountsChanged', []); }
+    const before = relay.published.filter(m => m.tag === 1112).length;
+
+    const { uri, approval } = await wallet.connect();
+    handWallet(relay, uri!, () => null, { accounts: ['eip155:11155111:' + ADDR] });
+    await approval;
+    for (let i = 0; i < 20; i++) await tick();
+
+    assert.equal(wallet.via(), 'relay', how);
+    assert.equal(relay.published.filter(m => m.tag === 1112).length, before, how);
+    assert.deepEqual(wallet.session()!.accounts, [ADDR], how);
+  }
+});
+
+test('a provider that throws instead of rejecting is a rejected request', async () => {
+  const { p } = provider();
+  const throwing: Provider = { ...p, request: a => { if (a.method === 'personal_sign') throw new Error('broken'); return p.request(a); } };
+  const { wallet } = setup([ext(throwing)]);
+  await (await wallet.connect('example.fake')).approval;
+
+  const asked = wallet.request({ method: 'personal_sign' });
+
+  await assert.rejects(asked, /broken/);
+});
+
+test('a browser wallet\'s chain is taken only as a number or a decimal or hex text', async () => {
+  const { p, fire } = roaming(11155111);
+  const wallet = two([ext(p)]);
+  await (await wallet.connect('example.fake')).approval;
+  const seen: number[] = []; wallet.on('chain', c => seen.push(c));
+
+  for (const c of [true, [8453], '1e2', '0b1', ' 8453', '0x2105']) fire('chainChanged', c);
+
+  assert.deepEqual(seen, [8453]);
+});

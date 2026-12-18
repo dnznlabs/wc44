@@ -207,8 +207,12 @@ console.log('ok  a hostile wallet\'s name is text, its link and bad icons are go
   await held.waitForSelector('wc44-account [part=name]');
   assert.equal(await held.textContent('wc44-account [part=name]'), 'Test Wallet');
   console.log('ok  after a reload the same pairing is offered, and a wallet that approves it is connected');
-  /* With `manual` the picker waits to be asked, on a phone as anywhere. */
+  /* Once a session has been here, a disconnect leaves the picker waiting to be asked. */
   await held.click('wc44-account [part=disconnect]');
+  await held.waitForSelector('wc44-connect [part=pair]'); await held.waitForTimeout(500);
+  assert.equal(await held.$('wc44-connect [part=link]'), null);
+  console.log('ok  after a disconnect on a phone the picker does not pair again unasked');
+  /* With `manual` the picker waits to be asked, on a phone as anywhere. */
   await held.evaluate(() => { localStorage.clear(); });
   await held.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => document.querySelector('wc44-connect')!.setAttribute('manual', '')); });
   await held.reload();

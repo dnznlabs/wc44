@@ -97,7 +97,8 @@ class Wc44Connect extends Base {
   disconnectedCallback(): void { this.#io.disconnect(); }
   /* The pairing shown is the wallet's own record of one, so a reload shows the same code again. */
   protected state(w: Wallet, h: Hub): unknown {
-    if (w.session()) this.#tried = false;
+    /* A page that has had a session pairs again only when asked: the visitor ended the last one. */
+    if (w.session()) this.#tried = true;
     return [!w.session(), w.wallets(), h.relay, w.pairing()];
   }
   /* On a phone with no wallet in the browser there is one way to connect, so the pairing starts

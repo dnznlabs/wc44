@@ -45,7 +45,7 @@ Ruled by Denizen on Telegram on 2026-12-17, on [#29](https://github.com/dnznlabs
 Asked for by Denizen on 2026-12-17 after using the widgets on a phone, and built by him in [#48](https://github.com/dnznlabs/wc44/pull/48):
 
 10. **On a phone, the widgets offer what a phone can use, and nothing else.** Decision 9's three elements and its boundary are unchanged. What two of them show is refined:
-    - **Pairing on its own.** On a phone or tablet (`(hover: none) and (pointer: coarse)`) with no wallet in the browser, `<wc44-connect>` starts the relay pairing itself the first time it is on screen, once. It waits for `resume()` and leaves alone a pairing already offered (`Wallet.pairing()`), so a tab the phone reloads while its user is in the wallet keeps the pairing they approved. The attribute `manual` turns this off.
+    - **Pairing on its own.** On a phone or tablet (`(hover: none) and (pointer: coarse)`) with no wallet in the browser, `<wc44-connect>` starts the relay pairing itself the first time it is on screen, once, and not again after a session has been there and ended (#74, ruled 2026-12-17). It waits for `resume()` and leaves alone a pairing already offered (`Wallet.pairing()`), so a tab the phone reloads while its user is in the wallet keeps the pairing they approved. The attribute `manual` turns this off.
     - **Wallet links only where they open something.** Links to wallet apps are shown only on a phone. The code and the copy button are shown everywhere.
     - **The way back only when there is something to approve.** "Open the wallet to approve" is shown only while a request waits (`Wallet.asking()`).
     - **The account** is shown shortened, with the whole of it in `title` and a button that copies it.

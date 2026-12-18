@@ -62,9 +62,10 @@ await page.click('#sign');
 await logged(page, 'personal_sign →');
 console.log('ok  after a reload the page resumes the session and can ask again');
 await page.click('wc44-account [part=disconnect]'); await page.waitForSelector('#setup:not([hidden])');
-/* This page is on a phone, so the picker does not wait to be asked a second time. */
-await page.waitForSelector('wc44-connect [part=link]');
-console.log('ok  disconnect returns the page to its start, where a phone is offered a pairing at once');
+/* The picker paired by itself once; after a disconnect it waits to be asked (#74 F19). */
+await page.waitForSelector('wc44-connect [part=pair]');
+assert.equal(await page.$('wc44-connect [part=link]'), null);
+console.log('ok  disconnect returns the page to its start, where a phone is offered the pair button');
 
 /* A wallet in the browser: the page finds it by its announcement and uses it with no relay. */
 const page2 = await ctx.newPage(); page2.on('pageerror', e => errors.push(e.message));
