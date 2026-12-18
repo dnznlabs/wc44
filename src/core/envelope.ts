@@ -1,5 +1,6 @@
-// The protocol's type-0 envelope: one zero byte, the nonce, the sealed JSON, as base64. A type-1
-// envelope carries the sender's public key after the type byte; a wallet may answer with one.
+// The protocol's type-0 envelope: one zero byte, the nonce, the sealed JSON, as base64. Nothing this
+// client reads comes in another type, and the type byte is not sealed, so any other is refused
+// rather than read past: a relabelled copy would otherwise open as a new message.
 import { b64, type Bytes, cat, td, te, unb64, unhex } from './bytes.ts';
 import { open, seal } from './cipher.ts';
 
@@ -9,6 +10,7 @@ export function encode(symKey: string, obj: unknown, iv: Bytes): string {
 }
 
 export function decode(symKey: string, text: string): unknown {
-  const b = unb64(text), at = b[0] === 1 ? 33 : 1;
-  return JSON.parse(td.decode(open(unhex(symKey), b.subarray(at, at + 12), b.subarray(at + 12))));
+  const b = unb64(text);
+  if (b[0] !== 0) throw new Error('not a type 0 envelope');
+  return JSON.parse(td.decode(open(unhex(symKey), b.subarray(1, 13), b.subarray(13))));
 }

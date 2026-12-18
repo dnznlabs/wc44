@@ -69,14 +69,13 @@ test('this library reads a type-0 envelope the official library wrote', () => {
   assert.deepEqual(got, message);
 });
 
-test('this library reads a type-1 envelope, which carries the sender key before the nonce', () => {
-  const message = { id: 3, jsonrpc: '2.0', result: { responderPublicKey: 'ab'.repeat(32) } };
-  const envelope = encrypt({ symKey: KEY, message: JSON.stringify(message), type: 1, senderPublicKey: generateKeyPair().publicKey });
+test('an envelope of any type but 0 is refused, a genuine one relabelled included', () => {
+  const message = { id: 3, jsonrpc: '2.0', result: true };
+  const one = encrypt({ symKey: KEY, message: JSON.stringify(message), type: 1, senderPublicKey: generateKeyPair().publicKey });
+  const b = unb64(encrypt({ symKey: KEY, message: JSON.stringify(message) })); b[0] = 2;
+  const relabelled = btoa(String.fromCharCode(...b));
 
-  const got = decode(KEY, envelope);
-
-  assert.equal(unb64(envelope)[0], 1);
-  assert.deepEqual(got, message);
+  for (const e of [one, relabelled]) assert.throws(() => decode(KEY, e), /not a type 0 envelope/);
 });
 
 test('an envelope under another key is refused', () => {

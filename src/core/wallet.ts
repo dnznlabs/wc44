@@ -92,7 +92,7 @@ function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[],
        signed for whichever chain the wallet happens to be on. */
     request: ({ method, params, chain }: Ask): Asked => (!s ? Promise.reject(new Error('no wallet connected'))
       : !chains.includes(s.chain) && method !== SWITCH && method !== 'wallet_addEthereumChain' ? Promise.reject(new Error('the wallet is on chain ' + s.chain + ', which this page did not ask for'))
-      : chain && chain !== s.chain ? Promise.reject(new Error('the wallet is on chain ' + s.chain + ', not ' + chain))
+      : chain !== undefined && chain !== s.chain ? Promise.reject(new Error('the wallet is on chain ' + s.chain + ', not ' + chain))
       : call({ method, params })),
     /* A wallet with no `chainChanged` to send is asked where it ended up. */
     async switch(chain: number) {
@@ -116,8 +116,9 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
   const rec: { via: string | null; wc: string | null } = { via: null, wc: null };
   /* Only the two fields, each only as text: anything else in the store is no record. */
   try { const v = JSON.parse(store.get() || '{}'); if (typeof v.via == 'string') rec.via = v.via; if (typeof v.wc == 'string') rec.wc = v.wc; } catch { /* a corrupt record is no record */ }
-  const save = () => store.set(JSON.stringify(rec));
   const { on, emit } = createEmitter<WalletEvents>();
+  /* A store that cannot be written loses the record, not the page's events: as in the relay client. */
+  const save = () => { try { store.set(JSON.stringify(rec)); } catch (e) { emit('error', e as Error); } };
   const relay = composeWalletLink(o, { ...rest, store: { get: () => rec.wc, set: v => { rec.wc = v; save(); } } });
   /* While a browser wallet is the way in, the relay has no say: a pairing shown and then left for
      an extension must not become the session when whoever holds its link settles it later. */
