@@ -184,7 +184,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   { const s = st.session; if (s && s.settled && !(o.chains.includes(s.chain!) && s.namespaces!.eip155!.accounts!.some(a => caip(a)![0] === s.chain))) st.session = null;
     /* No session outlives the protocol's week from now, whoever wrote it. */
     else if (s && s.settled) s.expiry = Math.min(s.expiry!, Math.floor(clock.now() / 1000) + WEEK); }
-  const save = () => { try { store.set(JSON.stringify(st)); } catch (e) { emit('error', e as Error); } };
+  /* A closed client writes nothing: a newer one may own the record now. */
+  const save = () => { if (closed) return; try { store.set(JSON.stringify(st)); } catch (e) { emit('error', e as Error); } };
 
   let ws: Socket | null = null, opening: Promise<void> | null = null, rid = 0, seq = 0, closed = false, retrying = false, delay = 0, taking = 0, badLen = 0;
   const early: Wire[] = [];
@@ -196,7 +197,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   const asked = (chain: number) => o.chains.includes(chain);
   const payloadId = () => clock.now() * 1000 + (seq++ % 1000);
   const secs = () => Math.floor(clock.now() / 1000);
-  const pairing = () => { const p = st.pending; return p && p.sent && p.expiry > secs() ? 'wc:' + p.topic + '@2?expiryTimestamp=' + p.expiry + '&relay-protocol=irn&symKey=' + p.key : null; };
+  const pairing = () => { const p = st.pending; return p && p.sent && !p.session && p.expiry > secs() ? 'wc:' + p.topic + '@2?expiryTimestamp=' + p.expiry + '&relay-protocol=irn&symKey=' + p.key : null; };
   /* A request's id starts with the time it was made, and the wallet is given 300 s for it. */
   const fresh = (id: number | string) => Math.floor(+id / 1000) > clock.now() - 300000;
   const asking = () => Object.keys(st.reqs).filter(fresh).length, told = () => emit('asking', asking());
@@ -288,8 +289,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   async function message(topic: string, text: string): Promise<void> {
     const key = keys()[topic]; if (!key) return;
     /* A relay may deliver a message twice, once live and once from the fetch after a reconnect. */
-    /* Nothing a wallet sends this client is anywhere near this long. */
-    if (typeof text != 'string' || text.length > 262144) return;
+    /* A message is as long as its frame allows: a large answer to a read is still an answer. */
+    if (typeof text != 'string') return;
     const mark = topic.slice(0, 8) + text.slice(-24); if (seen.has(mark)) return;
     /* One that failed is not authenticated again when the relay repeats it, nor reported again. It
        is known by its whole text, so a corrupted copy marks nothing a genuine one shares; the
@@ -356,6 +357,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     const ev = q.event && q.event.name, kind = m.method === 'wc_sessionUpdate' || ev === 'accountsChanged' ? 'accounts' : ev === 'chainChanged' ? 'chain' : '', last = s.last ||= {};
     if (kind && m.id < (last[kind] || 0)) { save(); return reply(); }
     if (kind) last[kind] = m.id;
+    /* An update moves the chain too, so an older `chainChanged` cannot move it back. */
+    if (m.method === 'wc_sessionUpdate') last['chain'] = Math.max(last['chain'] || 0, m.id);
     if (settling) {
       /* The page's own order picks the chain requests name by default, not the wallet's. */
       const e = expiry(q.expiry), n = namespaces(q.namespaces), have = n.eip155!.accounts!.map(a => caip(a)![0]), chain = o.chains.find(c => have.includes(c));
@@ -388,8 +391,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       /* MetaMask adds the network it is on to every session and announces it at once, asked for or
          not. Following it would send a testnet page's transactions to mainnet. */
       if (ev.name === 'chainChanged' && asked(chain) && chainsOf(s).includes(chain)) move(s, chain);
-      if (ev.name === 'accountsChanged') { /* Bare, or as CAIP-10 on one of the session's own chains. */
-        const a = (Array.isArray(ev.data) ? ev.data : []).map((a: unknown) => { const c = caip(a); return c ? (chainsOf(s).includes(c[0]) ? c[1] : '') : String(a); }).filter((a: string) => ACCOUNT.test(a)); if (a.length) { s.accounts = a; save(); emit('accounts', a); } }
+      if (ev.name === 'accountsChanged') { /* Bare, or as CAIP-10 on one of the page's chains in the session, as the namespaces are read. */
+        const a = (Array.isArray(ev.data) ? ev.data : []).map((a: unknown) => { const c = caip(a); return c ? (asked(c[0]) && chainsOf(s).includes(c[0]) ? c[1] : '') : String(a); }).filter((a: string) => ACCOUNT.test(a)); if (a.length) { s.accounts = a; save(); emit('accounts', a); } }
       save(); await reply();
     } else if (m.method === 'wc_sessionDelete') { const r = reply().catch(() => {}); drop(); await r; }
   }
@@ -400,9 +403,11 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   const timed = new WeakMap<Record_, number>();
   const ends = (s: Record_) => { if (timed.get(s) === s.expiry) return; timed.set(s, s.expiry!); clock.after(Math.min(Math.max(0, s.expiry! - secs()) * 1000 + 1000, 2147483647), () => { if (timed.get(s) === s.expiry) timed.delete(s); if (st.session === s) { if (over(s)) drop(); else ends(s); } }); };
   /* A move of chain can put another account first, and then that is announced too. */
-  function move(s: Record_, chain: number): void {
+  function move(s: Record_, chain: number, page?: boolean): void {
     if (s.chain === chain) return;
-    const was = accountsOf(s).join(); s.chain = chain; save(); emit('chain', chain);
+    /* The list an `accountsChanged` gave was for the chain the wallet was on: where the page moves
+       on its own, the namespaces say again who is there. */
+    const was = accountsOf(s).join(); s.chain = chain; if (page) delete s.accounts; save(); emit('chain', chain);
     if (accountsOf(s).join() !== was) emit('accounts', accountsOf(s));
   }
   function drop(): void { st.session = null; st.reqs = {}; early.length = 0; save(); waits.forEach(w => w.reject(new Error('the wallet disconnected'))); waits.clear(); emit('disconnect'); }
@@ -413,7 +418,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   const accountsOf = (s: Record_) => s.accounts || [...new Set(eip(s).filter(a => asked(a[0])).sort((a, b) => +(b[0] === s.chain) - +(a[0] === s.chain)).map(a => a[1]))];
   const chainsOf = (s: Record_) => [...new Set(eip(s).map(a => a[0]))];
   const live = () => { const s = st.session; return s && s.settled && !over(s) ? s : null; };
-  const view = (): Session | null => { const s = live(); return s ? { accounts: accountsOf(s), chains: chainsOf(s), chain: s.chain!, wallet: s.peer || {}, expiry: s.expiry } : null; };
+  /* A copy throughout: the page may sort or edit what it is given without touching the session. */
+  const view = (): Session | null => { const s = live(); return s ? JSON.parse(JSON.stringify({ accounts: accountsOf(s), chains: chainsOf(s), chain: s.chain!, wallet: s.peer || {}, expiry: s.expiry })) : null; };
 
   return {
     on,
@@ -485,7 +491,9 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     async switch(chain) {
       const s = live(); if (!s) throw new Error('no wallet connected');
       if (!asked(chain) || !chainsOf(s).includes(chain)) throw new Error('the wallet has not approved chain ' + chain);
-      move(s, chain);
+      /* A `chainChanged` no newer than what the wallet has already been heard to say cannot undo this. */
+      const last = s.last ||= {}; last['chain'] = Math.max(last['chain'] || 0, ...(s.done || []));
+      move(s, chain, true);
     },
     close() { closed = true; if (ws) ws.close(); },
     async disconnect() {
@@ -495,6 +503,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
          `bye` takes the key before `drop` forgets it. */
       const s = st.session; if (!s) return;
       const told = bye(s); drop(); await told;
+      /* Nobody needs the relay now, so it is not kept listening to this visitor. */
+      if (!wanted() && ws) ws.close();
     },
   };
 }
