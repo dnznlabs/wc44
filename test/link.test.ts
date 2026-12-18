@@ -135,7 +135,8 @@ test('the wallet\'s chain and account events move the session and are announced'
   w.send({ id: 91, jsonrpc: '2.0', method: 'wc_sessionEvent', params: { event: { name: 'accountsChanged', data: ['eip155:1:' + OTHER, 'eip155:1:0xabc', 7] }, chainId: 'eip155:1' } }, 1110);
   await until(() => accounts.length);
 
-  assert.deepEqual(chains, [1]); assert.deepEqual(accounts, [[OTHER]]);
+  /* Already on chain 1, so the chain event moves nothing and announces nothing. */
+  assert.deepEqual(chains, []); assert.deepEqual(accounts, [[OTHER]]);
   assert.equal(link.session()!.chain, 1); assert.deepEqual(link.session()!.accounts, [OTHER]);
   await until(() => relay.published.filter(p => p.tag === 1111).length === 2);
 });
@@ -964,7 +965,7 @@ test('a frame too long to be the protocol\'s is not read', async () => {
   const errors: Error[] = []; link.on('error', e => errors.push(e));
   await link.connect();
 
-  t.socks[0]!.onmessage!({ data: '{'.repeat(300001) } as MessageEvent);
+  t.socks[0]!.onmessage!({ data: '{'.repeat(2097153) } as MessageEvent);
   t.socks[0]!.onmessage!({ data: '{' } as MessageEvent);
 
   assert.equal(errors.length, 1);
@@ -1191,4 +1192,178 @@ test('a live session with nothing waiting is reconnected after a drop', async ()
 
   assert.equal(t.socks.length, 2);
   assert.equal(t.socks[1]!.readyState, 1);
+});
+
+test('an icon or a link with no host of its own is refused', () => {
+  const urls = ['https:/logout', 'https:logout', 'https:///x', 'https://u@evil.example/i.png', 'https://?x', 'https://a.example/i.png', 'https://a.example', 'data:image/png;base64,AA'];
+
+  const kept = urls.filter(safeIcon);
+
+  assert.deepEqual(kept, ['https://a.example/i.png', 'https://a.example', 'data:image/png;base64,AA']);
+});
+
+test('a redirect whose host hides behind a name is not offered', async () => {
+  const { link } = await settled({ metadata: { name: 'W', redirect: { universal: 'https://metamask.io@evil.example/' } } });
+
+  const to = link.wake();
+
+  assert.equal(to, null);
+});
+
+test('a disconnect the relay is slow to take does not end the session that replaced it', async () => {
+  const relay = createMemoryRelay(), held: (() => void)[] = [];
+  const transport = (url: string) => {
+    const sock = relay.transport(url), send = sock.send.bind(sock);
+    sock.send = (d: string) => { if (JSON.parse(d).params?.tag === 1112) held.push(() => send(d)); else send(d); };
+    return sock;
+  };
+  const link = composeWalletLink(OPTS, { store: createMemoryStore(), transport, clock: createSystemClock(), ...CRYPTO });
+  const first = await link.connect(); wallet(relay, first.uri, () => null); await first.approval;
+  const ended = link.disconnect(); await quiet();
+  const next = await link.connect(); wallet(relay, next.uri, () => null); await next.approval;
+
+  held.splice(0).forEach(f => f()); await ended;
+
+  assert.ok(link.session());
+});
+
+test('a store that refuses every write loses no answer and no event', async () => {
+  const relay = createMemoryRelay(), inner = createMemoryStore(); let full = false;
+  const store = { get: inner.get, set: (v: string) => { if (full) throw new Error('full'); inner.set(v); } };
+  const link = composeWalletLink(OPTS, { store, transport: relay.transport, clock: createSystemClock(), ...CRYPTO });
+  const errors: Error[] = [], chains: number[] = []; link.on('error', e => errors.push(e)); link.on('chain', c => chains.push(c));
+  const { uri, approval } = await link.connect(); const w = wallet(relay, uri, () => ({ result: '0xfeed' })); await approval;
+  full = true;
+
+  const answer = await link.request({ method: 'eth_sendTransaction' });
+  w.send(event(90, 'chainChanged', 8453), 1110); await until(() => chains.length);
+
+  assert.equal(answer, '0xfeed');
+  assert.deepEqual(chains, [8453]);
+  assert.ok(errors.length);
+});
+
+test('a store that cannot be read is an empty one', async () => {
+  const store = { get: () => { throw new Error('blocked'); }, set: () => {} };
+
+  const link = composeWalletLink(OPTS, { store, transport: createMemoryRelay().transport, clock: createSystemClock(), ...CRYPTO });
+
+  assert.equal(link.session(), null);
+});
+
+test('a request the wallet sends again is answered again and acted on once', async () => {
+  const { link, relay, w } = await settled();
+  const seen: unknown[] = []; link.on('accounts', a => seen.push(a));
+  const acks = () => relay.published.filter(m => m.tag === 1111).length, before = acks();
+
+  w.send(event(95, 'accountsChanged', ['eip155:1:' + OTHER]), 1110); await until(() => acks() === before + 1);
+  w.send(event(95, 'accountsChanged', ['eip155:1:' + OTHER]), 1110); await until(() => acks() === before + 2);
+
+  assert.equal(seen.length, 1);
+});
+
+test('a stored relay key or open-request list of the wrong shape is not believed', async () => {
+  for (const rec of [{ rk: { pub: 'x', priv: 'y' }, pending: null, session: null, reqs: {} }, { rk: null, pending: null, session: null, reqs: ['personal_sign'] }]) {
+    const store = createMemoryStore(JSON.stringify(rec));
+    const link = composeWalletLink(OPTS, { store, transport: createMemoryRelay().transport, clock: createSystemClock(), ...CRYPTO });
+
+    await link.connect();
+
+    const now = JSON.parse(store.get()!);
+    assert.notEqual(now.rk.pub, 'x'); assert.ok(!Array.isArray(now.reqs));
+  }
+});
+
+test('an update that moves the chain has moved it before the accounts are announced', async () => {
+  const { link, w } = await settled();
+  const at: number[] = []; link.on('accounts', () => at.push(link.session()!.chain));
+
+  w.send({ id: 96, jsonrpc: '2.0', method: 'wc_sessionUpdate', params: { namespaces: { eip155: { accounts: ['eip155:8453:' + OTHER] } } } }, 1104);
+  await until(() => at.length);
+
+  assert.deepEqual(at, [8453]);
+});
+
+test('a switch that puts another account first announces it', async () => {
+  const { link } = await settled({ accounts: ['eip155:1:' + ADDR, 'eip155:8453:' + OTHER] });
+  const seen: string[] = []; link.on('chain', () => seen.push('chain')); link.on('accounts', a => seen.push(a[0]!));
+
+  await link.switch(8453);
+
+  assert.deepEqual(seen, ['chain', OTHER]);
+});
+
+test('a corrupted copy of a message does not keep the genuine one out', async () => {
+  const { link, relay, store, w } = await settled();
+  const key = JSON.parse(store.get()!).session.key, text = encrypt({ symKey: key, message: JSON.stringify(event(97, 'accountsChanged', ['eip155:1:' + OTHER])) });
+  const mid = text.length >> 1, bent = text.slice(0, mid) + (text[mid] === 'A' ? 'B' : 'A') + text.slice(mid + 1);
+  link.on('error', () => {});
+
+  relay.peer().publish(w.topic(), bent, 1110); await quiet();
+  relay.peer().publish(w.topic(), text, 1110);
+
+  await until(() => link.session()!.accounts[0] === OTHER);
+});
+
+test('a relay that cannot be reached when a session resumes is tried again', async () => {
+  const good = await settled({}, createMemoryClock(AT)), rec = good.store.get(); good.link.close();
+  const clock = createMemoryClock(AT); let n = 0;
+  const transport = (url: string) => {
+    if (n++) return good.relay.transport(url);
+    const dead = { readyState: 3, send() {}, close() {}, onopen: null, onmessage: null, onerror: null, onclose: null } as Socket;
+    queueMicrotask(() => dead.onclose!({})); return dead;
+  };
+  const link = composeWalletLink(OPTS, { ...good.ports, clock, transport, store: createMemoryStore(rec) });
+  await link.resume().catch(() => {});
+
+  clock.advance(1000); await quiet();
+
+  assert.equal(n, 2);
+});
+
+test('a pairing whose offer failed is withdrawn, not kept open', async () => {
+  const clock = createMemoryClock(AT); let n = 0;
+  const transport = () => { n++; const dead = { readyState: 3, send() {}, close() {}, onopen: null, onmessage: null, onerror: null, onclose: null } as Socket; queueMicrotask(() => dead.onclose!({})); return dead; };
+  const store = createMemoryStore(), link = composeWalletLink(OPTS, { store, transport, clock, ...CRYPTO });
+  await assert.rejects(link.connect());
+
+  clock.advance(1000); await quiet();
+
+  assert.equal(JSON.parse(store.get()!).pending, null);
+  assert.equal(n, 1);
+});
+
+test('a client closed while its socket opens keeps no socket, and opens none after', async () => {
+  const good = await settled(), rec = good.store.get(); good.link.close();
+  const t = watched(good.relay);
+  const link = composeWalletLink(OPTS, { ...good.ports, transport: t.transport, store: createMemoryStore(rec) });
+
+  const resumed = link.resume(); link.close(); await resumed.catch(() => {}); await quiet();
+  await link.resume().catch(() => {}); await quiet();
+
+  assert.ok(t.socks.every(s => s.readyState !== 1));
+});
+
+test('a stored pairing is good for five minutes from load at most', async () => {
+  const first = setup(createMemoryClock(AT)); await first.link.connect(); first.link.close();
+  const rec = JSON.parse(first.store.get()!); rec.pending.expiry = AT / 1000 + 86400;
+
+  const link = composeWalletLink(OPTS, { ...first.ports, store: createMemoryStore(JSON.stringify(rec)) });
+
+  assert.match(link.pairing()!, new RegExp('expiryTimestamp=' + (AT / 1000 + 300) + '&'));
+});
+
+test('a chain that is not a number the page has is refused, not taken as the default', async () => {
+  const { link } = await settled();
+
+  for (const chain of [NaN, 0]) await assert.rejects(link.request({ method: 'personal_sign', chain }), /has not approved chain/);
+});
+
+test('a stored session whose accounts are all junk shows its namespaces\' accounts', async () => {
+  const good = await settled(), rec = JSON.parse(good.store.get()!); good.link.close();
+  rec.session.accounts = ['junk'];
+
+  const link = composeWalletLink(OPTS, { ...good.ports, store: createMemoryStore(JSON.stringify(rec)) });
+
+  assert.deepEqual(link.session()!.accounts, [ADDR]);
 });

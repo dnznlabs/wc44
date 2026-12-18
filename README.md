@@ -13,9 +13,9 @@ A page stored on chain pays for every byte it loads, and so does everyone who de
 | LIBRARY | MINIFIED | GZIPPED | CHUNKS ON CHAIN | GAS TO STORE |
 |:---|---:|---:|---:|---:|
 | `@walletconnect/sign-client` 2.26.1 | 440.1 KB | 133.6 KB | 6 | 27.4 M |
-| `wc44.js` | 22.2 KB | 8.6 KB | 1 | 1.8 M |
-| `wc44.js` and `qr.js` | 25.2 KB | 10.2 KB | 1 | 2.1 M |
-| `wc44.js`, `qr.js`, `widgets.js` and the `dev` theme | 32.5 KB | 12.9 KB | 1 | 2.6 M |
+| `wc44.js` | 22.9 KB | 8.8 KB | 1 | 1.8 M |
+| `wc44.js` and `qr.js` | 25.8 KB | 10.3 KB | 1 | 2.1 M |
+| `wc44.js`, `qr.js`, `widgets.js` and the `dev` theme | 33.2 KB | 13.1 KB | 1 | 2.7 M |
 
 Measured 2026-12-17 with `make size`: esbuild, minified, then gzip at level 9; 1 KB is 1,024 bytes. Gas is the gzipped size at 200 gas a byte, the code deposit alone. The official figure is the client with no interface; the modal usually shipped with it is extra.
 
