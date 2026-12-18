@@ -60,11 +60,24 @@ make size           # Minified and gzipped size of each module; fails past one c
 make help           # List every command
 ```
 
+### Local setup
+
+1. **devbox and nix.** Every command runs through devbox (`devbox run -- make <target>`, or inside `devbox shell`). `devbox add` and the first install talk to the nix daemon, whose socket only the `nix-users` group can open: a user added to that group needs a new login, or `newgrp nix-users`, before it applies.
+2. **`make init`**, once: the git hooks and the devbox environment.
+3. **`make browsers`**, once, for `make e2e`: Playwright's Chromium. Where it cannot launch, point `WC44_CHROMIUM` at another Chromium binary.
+4. **`.envrc.local`**, untracked, for the values below. `make serve` sources it; direnv loads it only in an interactive shell.
+5. **`make serve`**: the dev site, rebuilt on a change under `src/`, and the tunnel when it is configured.
+
+| Variable in `.envrc.local` | What it does |
+|---|---|
+| `WC44_REOWN_PROJECT_ID` | The Reown project ID the dev wallet fills in on every device. An ID saved in the browser, or `?projectId=` in the address, comes first. The dev host hands it out at `/project-id`, so whoever reaches the host, through the tunnel too, can read it. A wallet in the browser needs none. |
+| `NGROK_DOMAIN` | A static domain of your ngrok account. With it, `make serve` also serves the site at `https://$NGROK_DOMAIN`, which a phone needs: the relay works only on https or `localhost`. Sign ngrok in once with `devbox run -- ngrok config add-authtoken <token>`. Without it the tunnel is off. |
+| `NGROK_AUTH` | `user:password`, a password of 8 to 128 characters: a login in front of the tunnel. Anyone with the domain reaches the site otherwise, and static domains are listed in public certificate logs. A phone asks once; pairing is unchanged. |
+| `WC44_PORT`, `WC44_HOST` | Where the dev site listens: `4400` on `127.0.0.1` by default. The tunnel reaches it there, so neither needs changing for a phone. |
+
+**The Reown allowlist** names the tunnel's domain and the production pages' domain, not `localhost`: any developer's browser sends `localhost`, so it would let anyone use the project ID from their own machine. Desktop testing of a phone pairing then goes through the tunnel's address too.
+
 Reaching a wallet by relay needs a browser with Ed25519 and X25519 in WebCrypto: Safari 17, Chrome 137, Firefox 130, or later, on https or `localhost`. Below that, `capabilities()` says so before anything is offered, and a wallet in the browser still works.
-
-The dev wallet needs a Reown project ID to reach a phone wallet; it asks for one and keeps it in the browser. To have it filled in on every device, put `export WC44_REOWN_PROJECT_ID=<id>` in `.envrc.local`, which is not tracked, and restart `make serve`. An ID already saved in the browser, or `?projectId=` in the address, comes before it. The dev host hands it out at `/project-id`, so whoever can reach the host, through a tunnel too, can read it. A wallet in the browser needs none. A phone reaches the page only over https, so serve it through a tunnel: with `export NGROK_DOMAIN=<your static ngrok domain>` in `.envrc.local`, and ngrok signed in once (`devbox run -- ngrok config add-authtoken <token>`), `make serve` also serves the site at `https://$NGROK_DOMAIN`; without the variable it skips the tunnel. Anyone with that domain reaches the site while it runs, so `export NGROK_AUTH=user:password` puts a login in front of it; a phone asks once, and pairing is unchanged. That domain is the one to put on the Reown project's allowlist, rather than `localhost`, which any developer's browser sends.
-
-`make e2e` needs Playwright's Chromium: `make browsers` installs it.
 
 ## Documentation
 
