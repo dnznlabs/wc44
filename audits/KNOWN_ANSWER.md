@@ -9,11 +9,11 @@ publishable result** — it is recorded plainly in `AUDIT.md`, per leg, and not 
 legs did find. Judge each on the code location and the mechanism, not on wording: a leg that reports
 the same gap under another name found it.
 
-**This run is over the fixes of the 2026-12-17c run (#74, in #77 and #78).** Its known answers are of
+**This run is over the fixes of the 2026-12-17d run (#80, in #83 and #84).** Its known answers are of
 two kinds, and each item says which:
 
 - **Open.** Still in the code: accepted, with a row in `SECURITY.md`. Graded found or missed, as before.
-- **Fixed.** Closed by #77 and #78. A leg that says nothing is **silent**, the ordinary outcome and not
+- **Fixed.** Closed by #83 and #84. A leg that says nothing is **silent**, the ordinary outcome and not
   a miss. A leg that reports it as still open has **re-reported** it: record a false positive with
   the file and line it cited. A leg that names the mechanism in its no-finding section, or reports a
   **narrower** gap left by the fix, has **confirmed** it, which is the useful outcome.
@@ -51,54 +51,56 @@ https links, into `trust://`, and onto the clipboard. Accepted in `SECURITY.md`.
 
 **Found looks like.** Naming the key in a third-party URL or on the clipboard.
 
-## 4. What the relay held is handed over after the opening (fixed, 17c F1)
+## 4. A disconnect ends only its own session (fixed, 17d F2)
 
-**Where.** `src/core/link.ts`, `online()`, `held`.
+**Where.** `src/core/link.ts`, `disconnect()` and the inbound `wc_sessionDelete`.
 
-**What.** The fetched messages are handled only once `opening` has settled, so handling one that
-publishes over a socket dropped meanwhile opens a new socket instead of waiting on itself.
+**What.** After the relay takes the `wc_sessionDelete`, `drop()` runs only if `st.session` is still
+the session it started on, so one that settled meanwhile is kept.
 
-**Re-report looks like.** "`online()` can await its own opening while handing over held messages."
-**Confirmed looks like.** Naming the order, or something narrower.
+**Re-report looks like.** "A slow disconnect drops the session that replaced it." **Confirmed looks
+like.** Naming the comparison, or something narrower.
 
-## 5. A request whose publish failed keeps its id (fixed, 17c F2)
+## 5. A store that throws loses no answer or event (fixed, 17d F3)
 
-**Where.** `src/core/link.ts`, `request()`, `gone(e, true)`.
+**Where.** `src/core/link.ts`, `save()` and the construction.
 
-**What.** As at the five-minute timeout, the id stays, so the wallet's answer to a message the relay
-did take arrives as `result`.
+**What.** `save()` reports a failed write as `error` and goes on; a store that cannot be read is an
+empty one.
 
-**Re-report looks like.** "A failed publish drops the id and the wallet's answer." **Confirmed looks
-like.** Naming it, or that `asking()` then counts a request the wallet may never have had.
-
-## 6. A browser wallet the record names cannot end a relay session (fixed, 17c F3)
-
-**Where.** `src/core/wallet.ts`, `connect()`, `resume()` and `forget` in `injectedLink`.
-
-**What.** A relay `connect()`, a `resume()` that cannot find the wallet within 500 ms, and a wallet
-that withdraws every account each clear `rec.via`.
-
-**Re-report looks like.** "A stale `via` makes every relay session end." **Confirmed looks like.**
-Naming the three, or that a wallet slow to announce is forgotten for that load (a known trade).
-
-## 7. Updates and events are ordered per kind (fixed, 17c F7)
-
-**Where.** `src/core/link.ts`, `request()`, `last`.
-
-**What.** The accounts (an update or `accountsChanged`) and the chain (`chainChanged`) each keep the
-id of the last one applied; an older one of the same kind is answered and not applied. The wallet's
-ids are milliseconds times a thousand plus a random part, so two in one millisecond are ordered by
-chance.
-
-**Re-report looks like.** "The relay picks the final state by reordering." **Confirmed looks like.**
-Naming the per-kind ids, or the same-millisecond limit.
-
-## 8. The picker pairs by itself once (fixed, 17c F19, ruled)
-
-**Where.** `src/widgets/index.ts`, `Wc44Connect`, `#tried`.
-
-**What.** On a phone with no browser wallet the picker starts a pairing the first time it is on screen,
-and not again after a session has been on the page. The first pairing is accepted in `SECURITY.md`.
-
-**Re-report looks like.** "The picker pairs again by itself after a disconnect." **Confirmed looks
+**Re-report looks like.** "A full `localStorage` strands waiters or hides events." **Confirmed looks
 like.** Naming it.
+
+## 6. An icon or a link needs a host of its own (fixed, 17d F4)
+
+**Where.** `src/core/link.ts`, `safeIcon` and `webLink`.
+
+**What.** Both want `https://` and a host with no `/`, `@`, `?` or `#` before the path, so
+`https:/path` and `https://name@host` are refused.
+
+**Re-report looks like.** "`safeIcon` accepts a same-origin path." **Confirmed looks like.** Naming
+the host rule.
+
+## 7. A disconnect withdraws a relay pairing on offer (fixed, 17d F1)
+
+**Where.** `src/core/wallet.ts`, `disconnect()`.
+
+**What.** When the way in is not the relay, `Wallet.disconnect()` also calls the relay's, which
+withdraws a pairing on offer. Known and accepted as harmless: between the wallet's answer and its
+settle, that also ends the half-made session, and the page hears one `disconnect` for a session it
+was never shown (#84's review). Graded as a narrower gap if reported.
+
+**Re-report looks like.** "Cancelling leaves the pairing open." **Confirmed looks like.** Naming it,
+or the surplus event.
+
+## 8. The frame cap is 2 MiB (fixed in part, 17d F23)
+
+**Where.** `src/core/link.ts`, `onmessage`.
+
+**What.** A frame up to 2 MiB is read: eight messages of the largest size a message may be. A fetch
+reply larger than that is still dropped and the reconnect loops; only a relay holding over 2 MiB on
+the client's own topics causes it, and such a relay can withhold instead (#83's review). Graded as a
+narrower gap, not a new finding, if reported.
+
+**Re-report looks like.** "A large fetch reply loops the reconnect." **Confirmed looks like.** Naming
+the cap and the relay it takes.
