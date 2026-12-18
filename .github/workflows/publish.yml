@@ -116,6 +116,7 @@ jobs:
       - name: Stage the checked tarball on npm
         run: |
           set -euo pipefail
+          echo "npm $(npm --version); npm stage needs 11.15 or later"
           npm stage --help >/dev/null 2>&1 || { echo "npm $(npm --version) has no 'npm stage'" >&2; exit 1; }
           tgz=$(ls "$RUNNER_TEMP"/pkg/*.tgz)
           sha256sum "$tgz"
