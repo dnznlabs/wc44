@@ -15,7 +15,9 @@
 # Every kind then has home directories rewritten to `~` and the OS user's name to `user`, since a
 # leg's own commands (`ls -l`, `id`, `which node`) print both. REDACT_USERS overrides the names, as
 # space-separated words; it defaults to the user running this. Home paths keep their layout under
-# `~` (`~/src/wc44`): what is hidden is the account, not where a checkout sits.
+# `~` (`~/src/wc44`): what is hidden is the account, not where a checkout sits. REDACT_ROOT, when
+# set, is the repository's own path, rewritten to `.`: a checkout outside a home directory is a path
+# from one machine too, which no tracked file holds.
 #
 # check: the removal above is by known field and line, so it fails open when a harness adds a field
 #        or a header line. This asserts the result instead, and exits 1 naming each hit; the runner
@@ -29,6 +31,7 @@ users=${REDACT_USERS:-$(id -un)}
 if [ "$kind" = check ]; then
   pattern='/home/|/Users/|session id:|"session_id"|"request_id"|workdir:|total_cost|credential_expires|"usage"|"msg_'
   for name in $users; do pattern+="|\\b${name}\\b"; done
+  [ -z "${REDACT_ROOT:-}" ] || pattern+="|$(printf '%s' "$REDACT_ROOT" | sed 's/[][\\.*^$+?(){}|]/\\&/g')/"
   if grep -rnoE "$pattern" "$in"; then
     echo "audit-redact: the transcripts above still carry metadata; nothing is complete until they do not" >&2
     exit 1
@@ -39,8 +42,9 @@ fi
 out=${3:?output file}
 
 paths() {
-  local expr='s#/home/[A-Za-z0-9._-]+#~#g; s#/Users/[A-Za-z0-9._-]+#~#g'
-  local name
+  local expr='' name
+  [ -z "${REDACT_ROOT:-}" ] || expr="s#$(printf '%s' "$REDACT_ROOT" | sed 's/[][\\.*^$+?(){}|#]/\\&/g')/#./#g; "
+  expr+='s#/home/[A-Za-z0-9._-]+#~#g; s#/Users/[A-Za-z0-9._-]+#~#g'
   for name in $users; do
     expr+="; s#\\b${name}\\b#user#g"
   done

@@ -13,6 +13,8 @@ set -euo pipefail
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$REPO_ROOT"
+# The transcripts are committed, so the repository's own path in them is written as `.`.
+export REDACT_ROOT=$REPO_ROOT
 
 AUDIT_DATE=${AUDIT_DATE:-$(date +%F)}
 CODEX_MODEL=${CODEX_MODEL:-gpt-5.6-sol}
