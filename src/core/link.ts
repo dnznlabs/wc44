@@ -325,7 +325,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     const theirs = str(m.result && m.result.responderPublicKey);
     if (!m.error && (!theirs || !/^[0-9a-f]{64}$/.test(theirs))) return;
     taking = p.id;
-    if (m.error) { st.pending = null; save(); return settle(null, fail(m.error.message, 'the wallet declined', m.error.code)); }
+    if (m.error) { st.pending = null; save(); settle(null, fail(m.error.message, 'the wallet declined', m.error.code)); return idle(); }
     /* A key the agreement refuses is no answer either, so the mark is taken back. */
     let key: string, topic: string;
     try { key = await crypto.sessionKey(p.priv, theirs!); topic = hex(await crypto.sha256(unhex(key))); } catch (e) { taking = 0; throw e; }
@@ -365,7 +365,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       const e = expiry(q.expiry), n = namespaces(q.namespaces), have = n.eip155!.accounts!.map(a => caip(a)![0]), chain = o.chains.find(c => have.includes(c));
       /* A session with nobody in it, on none of the page's chains, or with no end, is refused whole. */
       const late = !st.pending || st.pending.expiry < secs();
-      if (late || !chain || !e || e <= secs()) { bye(s); st.session = st.pending = null; early.length = 0; save(); return settle(null, new Error(late ? 'the pairing expired' : 'the wallet approved no account on this page\'s chains')); }
+      if (late || !chain || !e || e <= secs()) { bye(s); st.session = st.pending = null; early.length = 0; save(); settle(null, new Error(late ? 'the pairing expired' : 'the wallet approved no account on this page\'s chains')); return idle(); }
       Object.assign(s, { settled: true, expiry: Math.min(e, secs() + WEEK), namespaces: n, peer: metadata(q.controller && q.controller.metadata), chain });
       /* The page is told before the answer goes out, so a relay that fails it cannot leave the approval waiting. */
       /* A store that refuses the record does not stop the wallet being answered. */
@@ -394,10 +394,9 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       /* A list an `accountsChanged` gave was for the chain the wallet left, unless it came after the move. */
       if (ev.name === 'chainChanged' && asked(chain) && chainsOf(s).includes(chain)) move(s, chain, m.id > (last['accounts'] || 0));
       if (ev.name === 'accountsChanged') {
-        /* As CAIP-10 on one of the page's chains in the session, as the namespaces are read; bare
-           only when the event says it is for the session's own chain. */
+        /* For the session's own chain only: as CAIP-10 on it, or bare when the event names it. */
         const here = /^eip155:(\d{1,15})$/.exec(str(q.chainId) || ''), bare = !!here && Number(here[1]) === s.chain;
-        const a = (Array.isArray(ev.data) ? ev.data : []).map((a: unknown) => { const c = caip(a); return c ? (asked(c[0]) && chainsOf(s).includes(c[0]) ? c[1] : '') : bare ? String(a) : ''; }).filter((a: string) => ACCOUNT.test(a)); if (a.length) { s.accounts = a; save(); emit('accounts', accountsOf(s)); } }
+        const a = (Array.isArray(ev.data) ? ev.data : []).map((a: unknown) => { const c = caip(a); return c ? (c[0] === s.chain ? c[1] : '') : bare ? String(a) : ''; }).filter((a: string) => ACCOUNT.test(a)); if (a.length) { s.accounts = a; save(); emit('accounts', accountsOf(s)); } }
       save(); await reply();
     } else if (m.method === 'wc_sessionDelete') { const r = reply().catch(() => {}); drop(); await r; idle(); }
   }

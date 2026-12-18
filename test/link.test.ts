@@ -1674,3 +1674,33 @@ test('a request sends its params as they were when it was made', async () => {
 
   assert.deepEqual(w.params, [['0xabc', ADDR]]);
 });
+
+test('an account the wallet names on another of the page\'s chains is not taken as this chain\'s', async () => {
+  const { link, w } = await settled({ accounts: ['eip155:1:' + ADDR, 'eip155:8453:' + OTHER] });
+  const seen: string[][] = []; link.on('accounts', a => seen.push(a));
+
+  w.send(event(920, 'accountsChanged', ['eip155:8453:' + OTHER]), 1110);
+  await link.request({ method: 'personal_sign', params: [] });
+
+  assert.deepEqual(seen, []);
+  assert.equal(link.session()!.accounts[0], ADDR);
+});
+
+test('the socket closes after a pairing the wallet refused or settled on no page chain', async () => {
+  for (const how of ['refused', 'off-page']) {
+    const relay = createMemoryRelay(), t = watched(relay);
+    const link = composeWalletLink(OPTS, { store: createMemoryStore(), transport: t.transport, clock: createSystemClock(), ...CRYPTO });
+    link.on('error', () => {});
+    const { uri, approval } = await link.connect();
+    if (how === 'off-page') wallet(relay, uri, () => null, { accounts: ['eip155:137:' + ADDR] });
+    else {
+      const symKey = uri.split('symKey=')[1]!, sent = JSON.parse(decrypt({ symKey, encoded: relay.published[0]!.message }));
+      relay.peer().publish(uri.slice(3, 67), encrypt({ symKey, message: JSON.stringify({ id: sent.id, jsonrpc: '2.0', error: { code: 5000, message: 'User rejected.' } }) }), 1101);
+    }
+
+    await assert.rejects(approval);
+    await quiet();
+
+    assert.deepEqual(t.socks.map(x => x.readyState), [3], how);
+  }
+});
