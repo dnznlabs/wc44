@@ -101,7 +101,7 @@ export interface WalletLink {
 
 interface Namespaces { eip155?: { accounts?: string[] } }
 interface Pairing { id: number; topic: string; key: string; priv: string; pub: string; expiry: number; sent?: boolean; session?: { topic: string; key: string } }
-interface Record_ { topic: string; key: string; settled: boolean; done?: number[]; last?: number; expiry?: number; namespaces?: Namespaces; peer?: Metadata; chain?: number; accounts?: string[] }
+interface Record_ { topic: string; key: string; settled: boolean; done?: number[]; last?: { [kind: string]: number }; expiry?: number; namespaces?: Namespaces; peer?: Metadata; chain?: number; accounts?: string[] }
 interface State { rk: Keypair | null; pending: Pairing | null; session: Record_ | null; reqs: { [id: string]: string } }
 /* A decrypted message. The topic's key authenticates it, which says only that the peer sent it:
    whoever scanned the code is the peer. What is kept from it goes through the checks below. */
@@ -150,7 +150,7 @@ const stored = (text: string | null): State | null => {
     && (!v.pending || (Number.isSafeInteger(v.pending.id) && Number.isSafeInteger(v.pending.expiry) && typeof v.pending.priv == 'string'))
     && (!v.session || !v.session.settled || (Number.isSafeInteger(v.session.chain) && Number.isSafeInteger(v.session.expiry)))
     && (!v.session || !v.session.done || (Array.isArray(v.session.done) && v.session.done.length <= 50 && v.session.done.every(Number.isSafeInteger)))
-    && (!v.session || v.session.last === undefined || Number.isSafeInteger(v.session.last))
+    && (!v.session || v.session.last === undefined || (v.session.last && typeof v.session.last == 'object' && Object.values(v.session.last).every(Number.isSafeInteger)))
     /* An unsettled session is only ever the far end of a pairing still waiting. */
     && (!v.session || v.session.settled || !!v.pending)
     && Object.values(v.reqs).every(m => typeof m == 'string')
@@ -326,19 +326,23 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     if (settling && s.settled) return;
     if (!settling && !s.settled) { if (early.length < 8 && !early.some(e => e.id === m.id)) early.push(m); return; }
     done.push(m.id); if (done.length > 50) done.splice(done.indexOf(Math.min(...done)), 1);
-    /* An update or an event older than the last one applied is answered and not applied: the relay
-       chooses the order it delivers in, and the wallet's ids carry the order it sent in. */
-    const changes = m.method === 'wc_sessionUpdate' || m.method === 'wc_sessionEvent';
-    if (changes && m.id < (s.last || 0)) { save(); return reply(); }
-    if (changes) s.last = m.id;
+    /* An update or an event older than the last one of its kind applied is answered and not
+       applied: the relay chooses the order it delivers in, and the wallet's ids carry the order it
+       sent in. The accounts and the chain are each kept by their own last id, so a newer message about one
+       never drops an older one about the other. */
+    const ev = q.event && q.event.name, kind = m.method === 'wc_sessionUpdate' || ev === 'accountsChanged' ? 'accounts' : ev === 'chainChanged' ? 'chain' : '', last = s.last ||= {};
+    if (kind && m.id < (last[kind] || 0)) { save(); return reply(); }
+    if (kind) last[kind] = m.id;
     if (settling) {
       /* The page's own order picks the chain requests name by default, not the wallet's. */
       const e = expiry(q.expiry), n = namespaces(q.namespaces), have = n.eip155!.accounts!.map(a => caip(a)![0]), chain = o.chains.find(c => have.includes(c));
       /* A session with nobody in it, on none of the page's chains, or with no end, is refused whole. */
-      if (!chain || !e || e <= secs() || !st.pending || st.pending.expiry < secs()) { bye(s); st.session = st.pending = null; early.length = 0; save(); return settle(null, new Error('the wallet approved no account on this page\'s chains')); }
+      const late = !st.pending || st.pending.expiry < secs();
+      if (late || !chain || !e || e <= secs()) { bye(s); st.session = st.pending = null; early.length = 0; save(); return settle(null, new Error(late ? 'the pairing expired' : 'the wallet approved no account on this page\'s chains')); }
       Object.assign(s, { settled: true, expiry: Math.min(e, secs() + WEEK), namespaces: n, peer: metadata(q.controller && q.controller.metadata), chain });
       /* The page is told before the answer goes out, so a relay that fails it cannot leave the approval waiting. */
-      st.pending = null; ends(s); settle(view()); save();
+      /* A store that refuses the record does not stop the wallet being answered. */
+      st.pending = null; ends(s); settle(view()); try { save(); } catch (x) { emit('error', x as Error); }
       for (const x of early.splice(0)) await request(topic, x);
       await reply();
     } else if (m.method === 'wc_sessionUpdate') {

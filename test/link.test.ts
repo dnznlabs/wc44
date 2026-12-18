@@ -1080,6 +1080,21 @@ test('a pairing past its expiry is not answered, even with no timer to say so', 
   assert.equal(later.session(), null);
 });
 
+test('a settle that arrives after its pairing expired is refused as expired', async () => {
+  const clock = createMemoryClock(AT);
+  const { link, w, approval } = await settled({ hold: true }, clock);
+  await quiet();
+  const errors: Error[] = []; link.on('error', e => errors.push(e));
+  approval.catch(() => {});
+  /* No timer reaches this pairing: the clock moves with nothing due, as in a throttled tab. */
+  (clock as unknown as { now: () => number }).now = () => AT + 301000;
+
+  w.settle(); await quiet();
+
+  assert.equal(link.session(), null);
+  assert.match(String(errors[0] || (await approval.catch(e => e))), /the pairing expired/);
+});
+
 test('an update or event older than the last one applied is not applied', async () => {
   const { link, w } = await settled();
   const seen: unknown[] = []; link.on('accounts', a => seen.push(a));
@@ -1091,6 +1106,18 @@ test('an update or event older than the last one applied is not applied', async 
 
   assert.deepEqual(seen, [[OTHER]]);
   assert.deepEqual(link.session()!.accounts, [OTHER]);
+});
+
+test('an older event of one kind is still applied after a newer one of another', async () => {
+  const { link, w } = await settled();
+  const seen: unknown[] = []; link.on('accounts', a => seen.push(a)); link.on('chain', c => seen.push(c));
+
+  w.send(event(90, 'accountsChanged', ['eip155:1:' + OTHER]), 1110);
+  await until(() => seen.length);
+  w.send(event(80, 'chainChanged', 8453), 1110);
+  await until(() => seen.length === 2);
+
+  assert.deepEqual(seen, [[OTHER], 8453]);
 });
 
 test('a session shows the accounts on its own chain first, and none on a chain the page did not give', async () => {
@@ -1116,6 +1143,7 @@ test('a store that refuses the settled record still settles the approval', async
   wallet(relay, uri, () => null);
 
   assert.deepEqual((await approval).accounts, [ADDR]);
+  await until(() => relay.published.some(m => m.tag === 1103));
 });
 
 test('a stored session never runs past a week from now', async () => {

@@ -44,13 +44,17 @@ type Via = Pick<WalletLink, 'session' | 'wake' | 'asking' | 'request' | 'switch'
 
 /** A wallet the browser itself carries (an extension, or a wallet app's own browser), wrapped to
     look like a link. */
-function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[], emit: Emitter<WalletEvents>['emit'], live: () => boolean, clock: Clock) {
+function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[], emit: Emitter<WalletEvents>['emit'], live: () => boolean, clock: Clock, forget: () => void) {
   let s: Session | null = null, wired = false;
   /* A locked wallet may never answer, so a question asked with no prompt has fifteen seconds and a
      prompt five minutes. A request is not cut short: its prompt stays open in the wallet, which may
      still sign or send, and an answer thrown away could be a transaction sent twice. */
   const within = <T>(p: Promise<T>, ms: number) => new Promise<T>((ok, no) => { clock.after(ms, () => no(new Error('the wallet did not answer'))); p.then(ok, no); });
-  const ask = (method: string, ms = 15000) => within(provider.request({ method }), ms);
+  /* A provider that throws instead of rejecting is read as one that rejected. */
+  const call = (q: { method: string; params?: unknown }): Promise<unknown> => { try { return Promise.resolve(provider.request(q)); } catch (e) { return Promise.reject(e); } };
+  const ask = (method: string, ms = 15000) => within(call({ method }), ms);
+  /* A chain as a number, or as the decimal or hex text wallets send, and nothing else coerced into one. */
+  const num = (c: unknown) => (Number.isSafeInteger(c) || /^(0x[0-9a-f]{1,13}|\d{1,15})$/i.test(typeof c === 'string' ? c : '') ? Number(c) : 0);
   /* A provider is somebody else's code answering in the page, so what it says is checked as a
      relay wallet's is: an account is an address, a chain a positive whole number. */
   const addresses = (v: unknown): string[] => (Array.isArray(v) ? v : []).filter(a => typeof a === 'string' && ACCOUNT.test(a));
@@ -60,13 +64,13 @@ function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[],
      to come back, once for each chain it goes to until it is back, and until then only a switch or
      an added chain passes (#51). A refusal is the wallet's answer: the page may ask again. */
   const away = new Set<number>();
-  const move = (chain: number) => within(provider.request({ method: SWITCH, params: [{ chainId: '0x' + chain.toString(16) }] }), 300000);
+  const move = (chain: number) => within(call({ method: SWITCH, params: [{ chainId: '0x' + chain.toString(16) }] }), 300000);
   const back = (chain: number) => { if (chains.includes(chain)) away.clear(); else if (!away.has(chain)) { away.add(chain); move(chains[0]!).catch(() => {}); } };
-  const on = (c: unknown) => { const chain = Number(c); if (!s || !live() || s.chain === chain || !Number.isSafeInteger(chain) || chain < 1) return; s.chain = chain; s.chains = [chain]; emit('chain', chain); back(chain); };
+  const on = (c: unknown) => { const chain = num(c); if (!s || !live() || s.chain === chain || !Number.isSafeInteger(chain) || chain < 1) return; s.chain = chain; s.chains = [chain]; emit('chain', chain); back(chain); };
   async function open(silent: boolean): Promise<Session | null> {
     const accounts = addresses(await (silent ? ask('eth_accounts') : ask('eth_requestAccounts', 300000)));
     if (!accounts.length) { s = null; return null; }
-    const chain = Number(await ask('eth_chainId'));
+    const chain = num(await ask('eth_chainId'));
     if (!Number.isSafeInteger(chain) || chain < 1) throw new Error('the wallet gave no chain');
     s = { accounts, chains: [chain], chain, wallet: { name, icons: inline(icon) ? [icon] : [] } };
     /* Only when the user asked to connect: a page that is merely loading raises no prompt. */
@@ -74,7 +78,7 @@ function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[],
     if (!wired && provider.on) {
       wired = true;
       /* An empty list is the wallet withdrawing every account; a list with nothing valid in it is ignored. */
-      provider.on('accountsChanged', v => { const a = addresses(v); if (!s || !live() || !Array.isArray(v) || (v.length && !a.length)) return; if (!a.length) { s = null; emit('disconnect'); } else { s.accounts = a; emit('accounts', a); } });
+      provider.on('accountsChanged', v => { const a = addresses(v); if (!s || !live() || !Array.isArray(v) || (v.length && !a.length)) return; if (!a.length) { s = null; forget(); emit('disconnect'); } else { s.accounts = a; emit('accounts', a); } });
       provider.on('chainChanged', on);
     }
     return s;
@@ -86,7 +90,7 @@ function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[],
     request: ({ method, params, chain }: Ask): Asked => (!s ? Promise.reject(new Error('no wallet connected'))
       : !chains.includes(s.chain) && method !== SWITCH && method !== 'wallet_addEthereumChain' ? Promise.reject(new Error('the wallet is on chain ' + s.chain + ', which this page did not ask for'))
       : chain && chain !== s.chain ? Promise.reject(new Error('the wallet is on chain ' + s.chain + ', not ' + chain))
-      : provider.request({ method, params })),
+      : call({ method, params })),
     /* A wallet with no `chainChanged` to send is asked where it ended up. */
     async switch(chain: number) {
       if (!s) throw new Error('no wallet connected');
@@ -98,7 +102,7 @@ function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[],
        cannot withdraw a permission refuses, and either way forgetting it is all there is. */
     async disconnect() {
       s = null; emit('disconnect');
-      provider.request({ method: 'wallet_revokePermissions', params: [{ eth_accounts: {} }] }).catch(() => {});
+      call({ method: 'wallet_revokePermissions', params: [{ eth_accounts: {} }] }).catch(() => {});
     },
   } satisfies Via & { open: unknown };
 }
@@ -124,7 +128,7 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
   /* One for each wallet, kept, because a provider's listeners cannot be taken off again; only the
      one the record names is listened to. */
   const made = new Map<string, ReturnType<typeof injectedLink>>();
-  const link = (d: BrowserWallet) => made.get(d.id) || (made.set(d.id, injectedLink(d, o.chains, emit, () => rec.via === d.id, rest.clock)), made.get(d.id)!);
+  const link = (d: BrowserWallet) => made.get(d.id) || (made.set(d.id, injectedLink(d, o.chains, emit, () => rec.via === d.id, rest.clock, () => { rec.via = null; save(); })), made.get(d.id)!);
   let inj: ReturnType<typeof injectedLink> | null = null, resuming: Promise<Session | null> | null = null, attempt = 0;
   const list = (): WalletInfo[] => wallets.list().map(({ id, name, icon }) => ({ id, name, icon: inline(icon) ? icon : null }));
   const find = (id: string | null) => wallets.list().find(x => x.id === id);
@@ -149,7 +153,8 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
         approval.catch(() => {});
         return { approval };
       }
-      attempt++; return relay.connect();
+      /* A relay pairing is the way in now: a browser wallet the record still names would end its session. */
+      attempt++; if (browser()) { rec.via = null; save(); } return relay.connect();
     },
     /* Calls made while one is under way share its result, so a wallet in the browser is asked once
        however many parts of a page resume it. */
@@ -157,7 +162,8 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
       if (rec.via === 'relay' || !rec.via) { const s = await relay.resume(); return rec.via ? s : null; }
       /* An extension announces itself a moment after load; give it that moment. */
       for (let i = 0; i < 10 && !find(rec.via); i++) await new Promise<void>(r => rest.clock.after(50, r));
-      const d = find(rec.via); if (!d) return null;
+      /* A wallet that no longer announces itself is forgotten, so it cannot stand in a relay session's way. */
+      const d = find(rec.via); if (!d) { rec.via = null; save(); return null; }
       inj = link(d);
       return inj.session() || inj.open(true);
     })().finally(() => { resuming = null; }),
