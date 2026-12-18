@@ -600,3 +600,74 @@ test('a browser wallet\'s chain is taken only as a number or a decimal or hex te
 
   assert.deepEqual(seen, [8453]);
 });
+
+test('a disconnect while a relay pairing is on offer withdraws it', async () => {
+  const { wallet, relay } = setup();
+  const { uri, approval } = await wallet.connect();
+  approval.catch(() => {});
+
+  await wallet.disconnect();
+  handWallet(relay, uri!, () => null, { accounts: ['eip155:11155111:' + ADDR] });
+  for (let i = 0; i < 20; i++) await tick();
+
+  await assert.rejects(approval, /withdrawn/);
+  assert.equal(wallet.session(), null);
+});
+
+test('a relay pairing started over a browser session says the browser session ended', async () => {
+  const { p } = provider();
+  const { wallet } = setup([ext(p)]);
+  await (await wallet.connect('example.fake')).approval;
+  const seen: string[] = []; wallet.on('disconnect', () => seen.push('disconnect'));
+
+  await wallet.connect();
+
+  assert.deepEqual(seen, ['disconnect']);
+});
+
+test('a browser wallet that gives no account when asked again ends its session and says so', async () => {
+  const accounts = [ADDR], { p } = provider(accounts);
+  const { wallet } = setup([ext(p)]);
+  await (await wallet.connect('example.fake')).approval;
+  const seen: string[] = []; wallet.on('disconnect', () => seen.push('disconnect'));
+  accounts.length = 0;
+
+  await assert.rejects((await wallet.connect('example.fake')).approval, /no account/);
+
+  assert.deepEqual(seen, ['disconnect']);
+  assert.equal(wallet.via(), null);
+});
+
+test('a wallet announced under the relay\'s mark or under no id is not listed', async () => {
+  const { p } = provider();
+  const { wallet } = setup([ext(p, 'relay'), ext(p, ''), ext(p)]);
+
+  const ids = wallet.wallets().map(w => w.id);
+
+  assert.deepEqual(ids, ['example.fake']);
+  await assert.rejects(wallet.connect('relay'), /not in this browser/);
+});
+
+test('a resume overtaken by a disconnect gives no session', async () => {
+  let release = () => {};
+  const { p } = provider();
+  const slow: Provider = { ...p, request: a => (a.method === 'eth_accounts' ? new Promise(r => { release = () => r([ADDR]); }) : p.request(a)) };
+  const relay = createMemoryRelay(), store = createMemoryStore(JSON.stringify({ via: 'example.fake', wc: null }));
+  const wallet = composeWallet(OPTS, { store, transport: relay.transport, clock: createSystemClock(), wallets: createMemoryWallets([ext(slow)]), ...CRYPTO });
+  const resumed = wallet.resume(); await tick();
+
+  await wallet.disconnect(); release();
+
+  assert.equal(await resumed, null);
+});
+
+test('a browser session handed to the page is a copy', async () => {
+  const { p } = provider();
+  const { wallet } = setup([ext(p)]);
+  await (await wallet.connect('example.fake')).approval;
+
+  const s = wallet.session()!; s.chain = 1; s.accounts.push(OTHER);
+
+  assert.equal(wallet.session()!.chain, 11155111);
+  assert.deepEqual(wallet.session()!.accounts, [ADDR]);
+});

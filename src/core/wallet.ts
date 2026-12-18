@@ -69,7 +69,8 @@ function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[],
   const on = (c: unknown) => { const chain = num(c); if (!s || !live() || s.chain === chain || !Number.isSafeInteger(chain) || chain < 1) return; s.chain = chain; s.chains = [chain]; emit('chain', chain); back(chain); };
   async function open(silent: boolean): Promise<Session | null> {
     const accounts = addresses(await (silent ? ask('eth_accounts') : ask('eth_requestAccounts', 300000)));
-    if (!accounts.length) { s = null; return null; }
+    /* A wallet that now gives no account has ended the session it had, and the page is told. */
+    if (!accounts.length) { if (s && live()) { s = null; forget(); emit('disconnect'); } s = null; return null; }
     const chain = num(await ask('eth_chainId'));
     if (!Number.isSafeInteger(chain) || chain < 1) throw new Error('the wallet gave no chain');
     s = { accounts, chains: [chain], chain, wallet: { name, icons: inline(icon) ? [icon] : [] } };
@@ -81,10 +82,12 @@ function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[],
       provider.on('accountsChanged', v => { const a = addresses(v); if (!s || !live() || !Array.isArray(v) || (v.length && !a.length)) return; if (!a.length) { s = null; forget(); emit('disconnect'); } else { s.accounts = a; emit('accounts', a); } });
       provider.on('chainChanged', on);
     }
-    return s;
+    return copy();
   }
+  /* The page gets a copy: the guard on requests reads this one. */
+  const copy = () => s && { ...s, accounts: [...s.accounts], chains: [...s.chains] };
   return {
-    open, session: () => s, wake: () => null, asking: () => 0,
+    open, session: copy, wake: () => null, asking: () => 0,
     /* A request that names a chain is refused unless the wallet is on it: sent anyway, it would be
        signed for whichever chain the wallet happens to be on. */
     request: ({ method, params, chain }: Ask): Asked => (!s ? Promise.reject(new Error('no wallet connected'))
@@ -130,8 +133,10 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
   const made = new Map<string, ReturnType<typeof injectedLink>>();
   const link = (d: BrowserWallet) => made.get(d.id) || (made.set(d.id, injectedLink(d, o.chains, emit, () => rec.via === d.id, rest.clock, () => { rec.via = null; save(); })), made.get(d.id)!);
   let inj: ReturnType<typeof injectedLink> | null = null, resuming: Promise<Session | null> | null = null, attempt = 0;
-  const list = (): WalletInfo[] => wallets.list().map(({ id, name, icon }) => ({ id, name, icon: inline(icon) ? icon : null }));
-  const find = (id: string | null) => wallets.list().find(x => x.id === id);
+  /* An id is also what the record names, so neither the relay's mark nor no id at all is a wallet's. */
+  const known = () => wallets.list().filter(x => x.id && x.id !== 'relay');
+  const list = (): WalletInfo[] => known().map(({ id, name, icon }) => ({ id, name, icon: inline(icon) ? icon : null }));
+  const find = (id: string | null) => known().find(x => x.id === id);
   const active = (): Via | null => (rec.via === 'relay' ? relay : rec.via ? inj : null);
   wallets.watch(() => emit('wallets', list()));
 
@@ -154,7 +159,7 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
         return { approval };
       }
       /* A relay pairing is the way in now: a browser wallet the record still names would end its session. */
-      attempt++; if (browser()) { rec.via = null; save(); } return relay.connect();
+      attempt++; if (browser()) { rec.via = null; save(); emit('disconnect'); } return relay.connect();
     },
     /* Calls made while one is under way share its result, so a wallet in the browser is asked once
        however many parts of a page resume it. */
@@ -164,8 +169,9 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
       for (let i = 0; i < 10 && !find(rec.via); i++) await new Promise<void>(r => rest.clock.after(50, r));
       /* A wallet that no longer announces itself is forgotten, so it cannot stand in a relay session's way. */
       const d = find(rec.via); if (!d) { rec.via = null; save(); return null; }
-      inj = link(d);
-      return inj.session() || inj.open(true);
+      const n = attempt, l = inj = link(d), s = l.session() || await l.open(true);
+      /* A disconnect or another connect while the wallet was asked has the last word. */
+      return n === attempt && rec.via === d.id ? s : null;
     })().finally(() => { resuming = null; }),
     links: relay.links, pairing: relay.pairing,
     wake: () => { const a = active(); return a ? a.wake() : null; },
@@ -173,7 +179,12 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
     request(q) { const a = active(); return a ? a.request(q) : Promise.reject(new Error('no wallet connected')); },
     async switch(chain) { const a = active(); if (!a) throw new Error('no wallet connected'); await a.switch(chain); },
     /* Started before the record is cleared, so a browser wallet's own `disconnect` is still heard. */
-    async disconnect() { attempt++; const a = active(), gone = a && a.disconnect(); rec.via = null; save(); await gone; },
+    async disconnect() {
+      attempt++; const a = active(), gone = a && a.disconnect(); rec.via = null; save();
+      /* A relay pairing still on offer is withdrawn too, so its link connects nobody later. */
+      if (a !== relay) relay.disconnect().catch(() => {});
+      await gone;
+    },
     close() { relay.close(); },
   };
 }
