@@ -1,0 +1,12 @@
+version: "0.5"
+
+# The dev site at https://$NGROK_DOMAIN, once the server is up; see scripts/tunnel.sh.
+processes:
+  tunnel:
+    command: "bash scripts/tunnel.sh"
+    depends_on:
+      demo:
+        condition: process_healthy
+    availability:
+      restart: "on_failure"
+      backoff_seconds: 5
