@@ -7,7 +7,7 @@ export WC44_PORT
 # neither Node's types nor a page's.
 TSCONFIGS := tsconfig.json tsconfig.dom.json tsconfig.e2e.json tsconfig.pack.json tsconfig.pack-dom.json
 
-.PHONY: build serve typecheck test e2e check size browsers clean
+.PHONY: build serve typecheck test e2e check size api browsers clean
 
 node_modules: package.json package-lock.json
 	npm ci
@@ -37,6 +37,10 @@ e2e: build ## The dev wallet in a browser, built, against the stand-in relay
 
 size: build ## Minified and gzipped size of each module; fails past one 24,000 B chunk
 	@node tools/size.ts
+
+# The interface is frozen by test/api.test.ts; this is the one way to move it.
+api: build ## Write the built declarations to test/fixtures/api.txt, the tracked interface
+	WC44_API_WRITE=1 node --test test/api.test.ts
 
 check: test e2e ## Everything a PR must pass
 
