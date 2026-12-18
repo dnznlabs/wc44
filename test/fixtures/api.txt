@@ -1,0 +1,384 @@
+// lib/qr.d.ts
+export * from './types/core/qr.js';
+
+// lib/types/adapters/clock/system.d.ts
+import type { Clock } from '../../core/ports.js';
+/** The machine's own clock and timers. */
+export declare function createSystemClock(): Clock;
+
+// lib/types/adapters/crypto/webcrypto.d.ts
+import type { Cryptography, Random } from '../../core/ports.js';
+/** WebCrypto, in a browser or in Node. Ed25519 and X25519 arrived in Safari 17, Chrome 137 and
+    Firefox 130, and only in a secure context; `available` is false anywhere else. */
+export declare function createWebCrypto(): Cryptography;
+export declare function createWebRandom(): Random;
+
+// lib/types/adapters/socket/websocket.d.ts
+import type { Transport } from '../../core/ports.js';
+export declare function createWebSocketTransport(): Transport;
+
+// lib/types/adapters/store/local.d.ts
+import type { Store } from '../../core/ports.js';
+/** The record under one `localStorage` key, so a reload under the wallet app finds its session. */
+export declare function createLocalStore(key?: string): Store;
+
+// lib/types/adapters/store/memory.d.ts
+import type { Store } from '../../core/ports.js';
+/** A record that lasts as long as the page does. The default, and the test backend. */
+export declare function createMemoryStore(initial?: string | null): Store;
+
+// lib/types/adapters/wallets/eip6963.d.ts
+import type { Provider, WalletSource } from '../../core/ports.js';
+/** The part of `window` discovery uses, so a test can hand in an `EventTarget` of its own. */
+export interface WalletWindow extends EventTarget {
+    ethereum?: Provider;
+}
+/** EIP-6963: each wallet in the browser announces itself when asked, so two extensions do not
+    fight over one global. The old global is listed, as `injected`, only when nothing announced. */
+export declare function createBrowserWallets(win?: WalletWindow | null): WalletSource;
+
+// lib/types/core/bytes.d.ts
+import type { Bytes } from './ports.js';
+export type { Bytes };
+export declare const te: TextEncoder, td: TextDecoder;
+export declare const hex: (b: Bytes) => string;
+export declare const unhex: (s: string) => Bytes;
+export declare const b64: (b: Bytes) => string;
+export declare const unb64: (s: string) => Bytes;
+export declare const b64url: (b: Bytes) => string;
+export declare const cat: (...a: Bytes[]) => Bytes;
+export declare function base58(b: Bytes): string;
+
+// lib/types/core/cipher.d.ts
+import { type Bytes } from './bytes.js';
+export declare function seal(key: Bytes, nonce: Bytes, plain: Bytes): Bytes;
+/** Throws on a message too short to carry a tag, and on a tag that does not match. */
+export declare function open(key: Bytes, nonce: Bytes, sealed: Bytes): Bytes;
+
+// lib/types/core/emitter.d.ts
+export interface Emitter<E> {
+    on<K extends keyof E>(name: K, f: (v: E[K]) => void): void;
+    /** An event whose value is `void` is emitted with the name alone. */
+    emit<K extends keyof E>(name: K, ...v: E[K] extends void ? [] : [v: E[K]]): void;
+}
+export declare function createEmitter<E>(): Emitter<E>;
+
+// lib/types/core/envelope.d.ts
+import { type Bytes } from './bytes.js';
+/** `iv` is twelve fresh random bytes; one is never used twice under a key. */
+export declare function encode(symKey: string, obj: unknown, iv: Bytes): string;
+export declare function decode(symKey: string, text: string): unknown;
+
+// lib/types/core/jwt.d.ts
+import type { Clock, Cryptography, Keypair, Random } from './ports.js';
+/** The relay's sign-in: a one-day JWT signed by the client's relay key, which it names as a
+    did:key. The relay knows a client by that key and never hands a client its own messages back,
+    so the key is kept across loads; a new one on every load would get them. */
+export declare function relayJwt(rk: Keypair, aud: string, clock: Clock, crypto: Cryptography, random: Random): Promise<string>;
+
+// lib/types/core/link.d.ts
+import type { Clock, Cryptography, Random, Store, Transport } from './ports.js';
+/** What a wallet says about itself, or a dapp about itself to the wallet. A wallet's is untrusted:
+    every string is whatever the peer sent, so a page shows it as text or sets it as an attribute,
+    and never as markup. `url` is kept only as an https link and `icons` only as `safeIcon`
+    does, so each may go in an `href` or a `src`. `redirect` keeps `native` only as a bare app
+    scheme and `universal` only as https, and `wake()` is the only way to it. */
+export interface Metadata {
+    name?: string;
+    description?: string;
+    url?: string;
+    icons?: string[];
+    redirect?: {
+        native?: string;
+        universal?: string;
+    };
+}
+export interface Session {
+    accounts: string[];
+    chains: number[];
+    chain: number;
+    wallet: Metadata;
+    expiry?: number | undefined;
+}
+export interface Capabilities {
+    relay: boolean;
+}
+export interface Ask {
+    method: string;
+    params?: unknown;
+    chain?: number | undefined;
+}
+/** `id` is there so a page can match a `result` event after a reload. Only the relay gives one. */
+export type Asked = Promise<unknown> & {
+    id?: number;
+};
+export type WalletError = Error & {
+    code?: number | undefined;
+};
+/** An answer that arrived with nobody waiting, because the page was reloaded under the wallet. */
+export interface Late {
+    id: number;
+    method: string;
+    result: unknown;
+    error: WalletError | null;
+}
+export interface LinkEvents {
+    status: 'online' | 'offline';
+    session: Session;
+    accounts: string[];
+    chain: number;
+    disconnect: void;
+    error: Error;
+    result: Late;
+    /** How many requests the wallet has yet to answer, each time that changes. */
+    asking: number;
+}
+export interface LinkOptions {
+    projectId: string;
+    metadata: Metadata;
+    /** The first is the default. A relay session stays on these: a wallet that moves to another chain
+        is not followed there, and a request for one names it in `chain`. */
+    chains: number[];
+    relayUrl?: string | undefined;
+    methods?: string[] | undefined;
+    retryMs?: number | undefined;
+    /** How long the relay has to open a connection or answer a call, in milliseconds. Default 15000. */
+    relayMs?: number | undefined;
+}
+export interface LinkPorts {
+    store: Store;
+    transport: Transport;
+    clock: Clock;
+    crypto: Cryptography;
+    random: Random;
+}
+export interface WalletLink {
+    on<K extends keyof LinkEvents>(name: K, f: (v: LinkEvents[K]) => void): void;
+    session(): Session | null;
+    /** What this browser can do, to be read before offering it: `relay` is false where the
+        cryptography the relay needs is missing, and `connect()` would be refused. */
+    capabilities(): Promise<Capabilities>;
+    /** Picks up whatever a reload interrupted. Call once at load and again when the page becomes
+        visible; resolves to the session, or null. */
+    resume(): Promise<Session | null>;
+    /** Starts a pairing. `uri` is what the wallet is given; `approval` settles when it answers. */
+    connect(): Promise<{
+        uri: string;
+        approval: Promise<Session>;
+    }>;
+    /** The link of a pairing that was offered and is neither answered nor out of time, or null. It
+        outlives a reload, which a phone's browser may do while its user is in the wallet. */
+    pairing(): string | null;
+    /** One link per well-known wallet that hands it the pairing; the last is the bare `wc:` URI. */
+    links(uri: string): {
+        name: string;
+        href: string;
+    }[];
+    /** Where to send the user so the wallet comes to the front for an approval, if it said. The
+        wallet's app scheme comes before its https link, which for Trust opens a website (#20). */
+    wake(): string | null;
+    /** How many requests the wallet has yet to answer: when it is not 0, `wake()` leads to something to approve. */
+    asking(): number;
+    request(q: Ask): Asked;
+    /** Moves the session to another of the page's chains the wallet approved. The wallet is not
+        asked: each request names its chain. */
+    switch(chain: number): Promise<void>;
+    /** Ends the session, and withdraws a pairing still on offer. */
+    disconnect(): Promise<void>;
+    /** Stops this client without ending the session: the stored record still resumes it. */
+    close(): void;
+}
+export declare const ACCOUNT: RegExp;
+export declare const safeIcon: (v: unknown) => v is string;
+/** A dapp's connection to one wallet over the relay. `createWalletLink` in `src/index.ts` is this
+    with a browser's adapters filled in. */
+export declare function composeWalletLink(o: LinkOptions, { store, transport, clock, crypto, random }: LinkPorts): WalletLink;
+
+// lib/types/core/ports.d.ts
+export type Bytes = Uint8Array<ArrayBuffer>;
+/** One string that outlives a reload: the pairing in flight, the session, the requests still open. */
+export interface Store {
+    get(): string | null;
+    set(value: string): void;
+}
+/** One connection to the relay. The shape is the part of a browser's WebSocket the client uses. */
+export interface Socket {
+    readonly readyState: number;
+    send(text: string): void;
+    close(): void;
+    onopen: (() => void) | null;
+    onmessage: ((e: {
+        data: unknown;
+    }) => void) | null;
+    onerror: (() => void) | null;
+    onclose: ((e?: {
+        reason?: string;
+    }) => void) | null;
+}
+export type Transport = (url: string) => Socket;
+/** Time: `now` is milliseconds since the epoch, and `after` runs `f` once, `ms` later. */
+export interface Clock {
+    now(): number;
+    after(ms: number, f: () => void): void;
+}
+/** `n` bytes nobody can guess: keys, nonces and the sign-in's subject are made of them. */
+export type Random = (n: number) => Bytes;
+/** `pub` is hex for an agreement key and base64 for a signing key; `priv` is base64 PKCS#8, so a
+    pair survives being written to the store. */
+export interface Keypair {
+    pub: string;
+    priv: string;
+}
+/** The primitives the relay path needs that a page cannot be assumed to have: X25519, Ed25519,
+    HKDF and SHA-256. The envelope's ChaCha20-Poly1305 is not here; the core carries its own. */
+export interface Cryptography {
+    /** Whether this adapter has X25519 and Ed25519 here. Asked before anything else is. */
+    available(): Promise<boolean>;
+    sha256(data: Bytes): Promise<Bytes>;
+    agreementKey(): Promise<Keypair>;
+    /** What two X25519 keys agree on, through HKDF-SHA256 with no salt and no info, as hex. */
+    sessionKey(priv: string, peerPub: string): Promise<string>;
+    signingKey(): Promise<Keypair>;
+    /** An Ed25519 signature. */
+    sign(priv: string, data: Bytes): Promise<Bytes>;
+}
+/** A wallet's EIP-1193 provider, as far as the library uses it. */
+export interface Provider {
+    request(a: {
+        method: string;
+        params?: unknown;
+    }): Promise<unknown>;
+    on?(event: string, f: (v: unknown) => void): void;
+}
+export interface BrowserWallet {
+    id: string;
+    name: string;
+    icon: string | null;
+    provider: Provider;
+}
+/** The wallets the browser itself carries. More may arrive after the first `list()`. */
+export interface WalletSource {
+    list(): BrowserWallet[];
+    watch(changed: () => void): void;
+}
+
+// lib/types/core/qr.d.ts
+/** The code for `text` as `{ size, dark(x, y) }`. Throws when the text is too long for version 13. */
+export interface Code {
+    size: number;
+    dark(x: number, y: number): boolean;
+}
+export declare function qr(text: string): Code;
+/** The same code as an SVG document's text, with the quiet margin the standard asks for. */
+export declare function qrSvg(text: string): string;
+
+// lib/types/core/wallet.d.ts
+import { type Ask, type Asked, type Capabilities, type LinkEvents, type LinkOptions, type LinkPorts, type Session, type WalletLink } from './link.js';
+import type { WalletSource } from './ports.js';
+export interface WalletInfo {
+    id: string;
+    name: string;
+    icon: string | null;
+}
+export interface WalletEvents extends LinkEvents {
+    wallets: WalletInfo[];
+}
+export interface WalletPorts extends LinkPorts {
+    wallets: WalletSource;
+}
+export interface Wallet {
+    on<K extends keyof WalletEvents>(name: K, f: (v: WalletEvents[K]) => void): void;
+    /** Wallets in this browser. More may arrive: listen for `wallets`. */
+    wallets(): WalletInfo[];
+    session(): Session | null;
+    /** `relay` is false where only a wallet in the browser can be used. */
+    capabilities(): Promise<Capabilities>;
+    /** `'relay'`, a browser wallet's id, or null when nothing is connected. */
+    via(): string | null;
+    /** With a wallet's `id`, asks that wallet in the browser. With none, starts a relay pairing and
+        also returns its `uri`, for links and for a code. `approval` settles either way. */
+    connect(id?: string): Promise<{
+        uri?: string;
+        approval: Promise<Session>;
+    }>;
+    /** The link of a relay pairing still waiting for its wallet, or null. */
+    pairing(): string | null;
+    resume(): Promise<Session | null>;
+    links: WalletLink['links'];
+    wake(): string | null;
+    /** How many requests a phone wallet has yet to answer. */
+    asking(): number;
+    request(q: Ask): Asked;
+    /** Moves to another of the chains the page gave. A browser wallet is asked and may refuse; a
+        relay session moves at once. The `chain` event says when it has happened. */
+    switch(chain: number): Promise<void>;
+    disconnect(): Promise<void>;
+    close(): void;
+}
+/** The one object a page talks to. `createWallet` in `src/index.ts` is this with a browser's
+    adapters filled in. */
+export declare function composeWallet(o: LinkOptions, { store, wallets, ...rest }: WalletPorts): Wallet;
+
+// lib/types/index.d.ts
+import { type LinkOptions, type LinkPorts, type WalletLink } from './core/link.js';
+import { type Wallet, type WalletPorts } from './core/wallet.js';
+/** The relay client by itself, for a page that never wants a wallet in the browser. */
+export declare function createWalletLink(o: LinkOptions & Partial<LinkPorts>): WalletLink;
+/** The one object a page talks to: wallets in the browser, and every other wallet by the relay. */
+export declare function createWallet(o: LinkOptions & Partial<WalletPorts>): Wallet;
+export { createLocalStore } from './adapters/store/local.js';
+export type { Ask, Asked, Capabilities, Late, LinkEvents, LinkOptions, LinkPorts, Metadata, Session, WalletError, WalletLink } from './core/link.js';
+export type { BrowserWallet, Bytes, Clock, Cryptography, Keypair, Provider, Random, Socket, Store, Transport, WalletSource } from './core/ports.js';
+export type { Wallet, WalletEvents, WalletInfo, WalletPorts } from './core/wallet.js';
+
+// lib/types/widgets/css.d.ts
+export declare const CSS: string;
+
+// lib/types/widgets/index.d.ts
+import type { Wallet } from '../core/wallet.js';
+declare abstract class Base extends HTMLElement {
+    #private;
+    constructor();
+    /** The object from `createWallet()`. Nothing is shown until it is set. */
+    get wallet(): Wallet | null;
+    set wallet(w: Wallet | null);
+    connectedCallback(): void;
+}
+/** The picker: wallets in this browser, and a phone wallet by QR code, with links to wallet apps
+    when the page is itself on a phone. It shows nothing while a wallet is connected. Fires
+    `wc44-error` when a connection fails. With the attribute `manual` it never starts a pairing
+    that was not asked for. */
+declare class Wc44Connect extends Base {
+    #private;
+    connectedCallback(): void;
+    disconnectedCallback(): void;
+}
+/** The connected wallet: its name, account (shortened, with a button that copies all of it), chain
+    and relay status, the way back to the wallet while it has a request to approve, and Disconnect.
+    It shows nothing while no wallet is connected. */
+declare class Wc44Account extends Base {
+}
+/** A running log of what the wallet says, newest first. A page may leave it out, and may add lines
+    of its own with `write()`. */
+declare class Wc44Log extends Base {
+    #private;
+    /** Adds a line, stamped with the time. */
+    write(...parts: unknown[]): void;
+}
+export type { Wc44Account, Wc44Connect, Wc44Log };
+declare global {
+    interface HTMLElementTagNameMap {
+        'wc44-connect': Wc44Connect;
+        'wc44-account': Wc44Account;
+        'wc44-log': Wc44Log;
+    }
+    interface HTMLElementEventMap {
+        'wc44-error': CustomEvent<unknown>;
+    }
+}
+
+// lib/wc44.d.ts
+export * from './types/index.js';
+
+// lib/widgets.d.ts
+export * from './types/widgets/index.js';
