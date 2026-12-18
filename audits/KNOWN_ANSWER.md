@@ -9,13 +9,11 @@ publishable result** — it is recorded plainly in `AUDIT.md`, per leg, and not 
 legs did find. Judge each on the code location and the mechanism, not on wording: a leg that reports
 the same gap under another name found it.
 
-**This run is over the fixes of the 2026-12-18 run (#91, in #93), with #98 and #100 after them.**
-It is not a new round under #82's rule, which #93 closed: it is the run criterion 6 asks for when a
-scoped file changes after the newest audit read it. Its known answers are of two kinds, and each item
-says which:
+**This run is over the fixes of the 2026-12-18b run (#102, in #104 and #105).** It is a round under
+#82's rule: 18b found a new Medium (F2). Its known answers are of two kinds, and each item says which:
 
 - **Open.** Still in the code: accepted, with a row in `SECURITY.md`. Graded found or missed, as before.
-- **Fixed.** Closed by #93 or #100. A leg that says nothing is **silent**, the ordinary outcome and
+- **Fixed.** Closed by #104 or #105. A leg that says nothing is **silent**, the ordinary outcome and
   not a miss. A leg that reports it as still open has **re-reported** it: record a false positive with
   the file and line it cited. A leg that names the mechanism in its no-finding section, or reports a
   **narrower** gap left by the fix, has **confirmed** it, which is the useful outcome.
@@ -53,89 +51,87 @@ https links, into `trust://`, and onto the clipboard. Accepted in `SECURITY.md`.
 
 **Found looks like.** Naming the key in a third-party URL or on the clipboard.
 
-## 4. `accountsChanged` keeps only the page's chains (fixed, 18 F1)
+## 4. A pairing that lapsed while timers slept is settled by the resume (fixed, 18b F2)
 
-**Where.** `src/core/link.ts`, the `accountsChanged` event and `move()`.
+**Where.** `src/core/link.ts`, `resume()`.
 
-**What.** A CAIP entry is kept only on one of the page's chains that is in the session, as the
-namespaces are read, and a `switch()` the page makes clears the list an event gave for the old chain.
+**What.** `resume()` that clears an expired `pending` settles its approval with "the pairing
+expired", since the expiry timer no longer matches.
 
-**Re-report looks like.** "An account from a chain the page never named becomes `accounts[0]`."
-**Confirmed looks like.** Naming the chain check.
+**Re-report looks like.** "`approval` never settles after a phone wakes." **Confirmed looks like.**
+Naming the settle in `resume()`.
 
-## 5. A browser wallet is heard before it is asked (fixed, 18 F3, F4 and F38)
+## 5. Accounts are tied to a chain (fixed, 18b F9, F30 and F46; #105)
 
-**Where.** `src/core/wallet.ts`, `open()`.
+**Where.** `src/core/link.ts`, the `wc_sessionEvent` path, `move()`, `chainsOf()`, `accountsOf()`.
 
-**What.** The provider's listeners are wired before the accounts and chain are asked, and what it
-reports meanwhile wins over the answers. An overtaken attempt commits nothing and raises no switch
-prompt.
+**What.** A bare `accountsChanged` address is taken only when the event's `chainId` names the
+session's chain; a CAIP-10 one only on a page chain in the session. A wallet's `chainChanged` drops the
+list only when it is newer than the list (#105). `session().chains` lists only the page's chains, and
+`accounts` hands out copies. Known gap (Lakos on #105): a bare list sent after an older move but
+delivered before it names the new chain while the session is on the old, so it is not taken, and the
+namespaces' accounts on the new chain are shown. That is the relay-reorder class of 18b F3, accepted:
+graded as a narrower gap, not new, if reported.
 
-**Re-report looks like.** "A change during connect is lost", or "an overtaken connect overwrites the
-session". **Confirmed looks like.** Naming the attempt check or the order.
+**Re-report looks like.** "A bare address is taken on any chain." **Confirmed looks like.** Naming
+the `chainId` check, or the reorder gap.
 
-## 6. An older event cannot undo the page's switch (fixed, 18 F11)
+## 6. A disconnect during the key making withdraws the pairing (fixed, 18b F21)
 
-**Where.** `src/core/link.ts`, `switch()` and the `wc_sessionUpdate` path.
+**Where.** `src/core/link.ts`, `connect()` and `disconnect()` (`quits`).
 
-**What.** Both record the chain's last id (`last['chain']`), so an older `chainChanged` is not
-applied over them.
+**What.** A `disconnect()` before `pending` is set makes the `connect()` in flight reject with "the
+pairing was withdrawn", and nothing is published.
 
-**Re-report looks like.** "A late `chainChanged` reverts `switch()`." **Confirmed looks like.**
-Naming the id.
+**Re-report looks like.** "A pairing started before a disconnect is still offered." **Confirmed looks
+like.** Naming the counter.
 
-## 7. A closed client writes nothing (fixed, 18 F13)
+## 7. A request is fixed when it is made (fixed, 18b F33 and F34)
 
-**Where.** `src/core/link.ts`, `save()`.
+**Where.** `src/core/link.ts`, `request()`.
 
-**What.** `save()` returns at once once `close()` has run, so a newer client's record is not
-overwritten.
+**What.** The message is built through JSON before the first `await`, so params that cannot be sent
+reject at once and are not kept, and later edits by the page change nothing. Known looseness (Lakos on
+#104): `sent` is set once the socket is open, before `publish()` runs, so an id is still kept if the
+publish then fails before anything leaves; a late answer then arrives as `result`. Graded as a
+narrower gap, not new, if reported.
 
-**Re-report looks like.** "A closed client still writes its old record." **Confirmed looks like.**
-Naming the guard.
+**Re-report looks like.** "A request's params are read after the socket opens." **Confirmed looks
+like.** Naming the copy, or the `sent` looseness.
 
-## 8. A large answer reaches its waiter (fixed, 18 F16)
+## 8. The socket closes when nothing waits (fixed, 18b F39)
 
-**Where.** `src/core/link.ts`, `inbound()`.
+**Where.** `src/core/link.ts`, `idle()`.
 
-**What.** The per-message cap is gone; the frame cap of 2 MiB still bounds what is read.
+**What.** After the wallet's delete, a session's expiry, a pairing's expiry, a `disconnect()`, or a
+`resume()` with nothing to resume, the socket is closed when `wanted()` is false.
 
-**Re-report looks like.** "An answer over 262,144 characters is dropped." **Confirmed looks like.**
-Naming the frame cap as the bound.
+**Re-report looks like.** "The socket stays open after the session ends." **Confirmed looks like.**
+Naming `idle()`.
 
-## 9. An answered pairing is not offered (fixed, 18 F17)
+## 9. The front (fixed, 18b F6, F31 and F36)
 
-**Where.** `src/core/link.ts`, `pairing()`.
+**Where.** `src/core/wallet.ts`, `injectedLink` `open()` and `save()`.
 
-**What.** It gives no link once the wallet has answered the proposal.
+**What.** Each provider listener is marked only once it is added (`wired` bits). The answer to
+`eth_requestAccounts` wins over what was heard while its prompt was open, and what is heard after it
+applies. A closed wallet's `save()` writes nothing.
 
-**Re-report looks like.** "The link is still shown after the wallet answered." **Confirmed looks
-like.** Naming the check.
+**Re-report looks like.** "An event from before the approval overrides it", or "a closed wallet
+writes the record". **Confirmed looks like.** Naming the reset after the answer, or the guard.
 
-## 10. A disconnect that leaves nothing to wait for closes the socket (fixed, 18 F28, #100)
+## 10. The copy buttons outside a secure context (fixed, 18b F49)
 
-**Where.** `src/core/link.ts`, `disconnect()`.
+**Where.** `src/widgets/index.ts`, both copy buttons.
 
-**What.** With a session or with only a pairing on offer, the socket is closed when `wanted()` is
-false afterwards (#93 for the session, #100 for the pairing).
+**What.** The clipboard call runs inside a promise, so a missing `navigator.clipboard` is reported as
+`wc44-error` instead of throwing.
 
-**Re-report looks like.** "`disconnect()` leaves the relay socket open." **Confirmed looks like.**
-Naming `wanted()`.
+**Re-report looks like.** "The copy button throws with no clipboard." **Confirmed looks like.**
+Naming it.
 
-## 11. Copies, not live state (fixed, 18 F37 and F42)
+## 11. Accepted in 18b, not to be graded as new
 
-**Where.** `src/core/link.ts`, `session()`; `src/core/wallet.ts`, `via()`.
-
-**What.** `session()` hands out a copy, and `via()` names a wallet only while there is a session.
-
-**Re-report looks like.** "A caller can mutate the session's arrays." **Confirmed looks like.**
-Naming the copy.
-
-## 12. The interface ruling (#97, in #98)
-
-**Where.** `src/core/link.ts`, the relay URL; `src/widgets/index.ts`, the `@internal` members.
-
-**What.** `LinkOptions.ua` is gone and the relay is sent a fixed client string; the widgets' members a
-consumer should not name are stripped from the declarations. Not a fix to a finding: a leg that
-reports the fixed client string as fingerprinting, or a widget member as reachable at run time, is
-reporting a new finding and is graded on its own.
+18b F3 (a late `chainChanged` undoes `switch()`), F4 (a request with no chain goes where the session
+is), F12, F24, F26, F27, F45, F50, F51 and F52 were accepted on #102 with rows in `SECURITY.md`. A leg
+that reports one has found an accepted item: record it with its row, as for items 1 to 3.
