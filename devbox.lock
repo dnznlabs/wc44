@@ -63,9 +63,47 @@
       "last_modified": "2026-10-29T23:18:20Z",
       "resolved": "github:NixOS/nixpkgs/db379a58acfef9783b46ffde2957dac397c92b85?lastModified=1793315900&narHash=sha256-z5lZoCwheBzMgRtfYlGLMhmPwhv1Rty16Kf269n8ctc%3D"
     },
+    "ngrok@latest": {
+      "last_modified": "2026-12-17T07:46:21Z",
+      "resolved": "github:NixOS/nixpkgs/1e69be93f90631933f1b6cb823bc985c152d2575#ngrok",
+      "source": "devbox-search",
+      "version": "3.39.13",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/hal4hsixkf62q2kb4a3v5jic76b7s45c-ngrok-3.39.13",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/hal4hsixkf62q2kb4a3v5jic76b7s45c-ngrok-3.39.13"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/q9a39yaimh05i0nbandbmlrjgqi5wdn0-ngrok-3.39.13",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/q9a39yaimh05i0nbandbmlrjgqi5wdn0-ngrok-3.39.13"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/y2ca09mb02way22p97fd60d0nds1mzfz-ngrok-3.39.13",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/y2ca09mb02way22p97fd60d0nds1mzfz-ngrok-3.39.13"
+        }
+      }
+    },
     "nodejs@24": {
       "last_modified": "2026-11-19T13:46:25Z",
-      "plugin_version": "0.0.4",
+      "plugin_version": "0.0.6",
       "resolved": "github:NixOS/nixpkgs/19cfded70b91ca0981373973c5b1efffdd4d6647#nodejs",
       "source": "devbox-search",
       "version": "24.22.2",
