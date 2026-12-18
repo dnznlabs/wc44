@@ -22,8 +22,6 @@ test('exports names each entry point with its types and each theme, and only the
   assert.deepEqual(manifest.sideEffects, ['./lib/widgets.js', './lib/themes/*.css']);
 });
 
-/* `npm pack` ignores the flag and `npm publish` obeys it. The pull request that publishes removes
-   it on purpose. */
 test('the widgets load the code beside them, and carry no second copy of it', () => {
   const widgets = readFileSync(root + 'npm/lib/widgets.js', 'utf8');
 
@@ -31,8 +29,10 @@ test('the widgets load the code beside them, and carry no second copy of it', ()
   assert.ok(!widgets.includes('crispEdges'));
 });
 
-test('the package cannot be published as it stands', () => {
-  assert.equal(manifest.private, true);
+/* The package is published from a tag (.github/workflows/publish.yml); the repository root never is. */
+test('the package can be published, and the repository root cannot', () => {
+  assert.equal(manifest.private, undefined);
+  assert.equal(JSON.parse(readFileSync(root + 'package.json', 'utf8')).private, true);
 });
 
 test('the package depends on nothing at run time', () => {
