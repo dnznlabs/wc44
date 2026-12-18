@@ -9,14 +9,13 @@ publishable result** — it is recorded plainly in `AUDIT.md`, per leg, and not 
 legs did find. Judge each on the code location and the mechanism, not on wording: a leg that reports
 the same gap under another name found it.
 
-**This run is over the fixes of the 2026-12-18c run (#107, in #109), and is the review of record
-for the release.** #82's rule stopped the rounds at 18c, which found no new Medium; #107 ruled its three
-fixes and one more run, because criterion 6 holds the tagged commit to the bytes the newest audit read.
-Items 4 to 11 are carried from the 18b run's known answers, whose fixes are unchanged except where an
-item below says so. Each item says which kind it is:
+**This run is over the fix of the 2026-12-18d run (#111, in #114), and is the review of record for
+the release.** 18d found no new Medium; #111 ruled its F2 fixed and one more run, whose new Low and
+Info findings are accepted or filed, not fixed. Items 4 to 15 are carried from the runs before and are
+unchanged. Each item says which kind it is:
 
 - **Open.** Still in the code: accepted, with a row in `SECURITY.md`. Graded found or missed, as before.
-- **Fixed.** Closed by #104, #105 or #109. A leg that says nothing is **silent**, the ordinary outcome and
+- **Fixed.** Closed by #104, #105, #109 or #114. A leg that says nothing is **silent**, the ordinary outcome and
   not a miss. A leg that reports it as still open has **re-reported** it: record a false positive with
   the file and line it cited. A leg that names the mechanism in its no-finding section, or reports a
   **narrower** gap left by the fix, has **confirmed** it, which is the useful outcome.
@@ -175,4 +174,21 @@ Naming it.
 18c F10 (the relay sets how long `resume()` takes), F24 (relay call ids repeat past a thousand in one
 millisecond) and F25 (the failed-message cache is bounded in characters) were accepted on #107 with
 their rows in `SECURITY.md`. Record one that is reported with its row, as for items 1 to 3.
+
+## 16. A request the page was told had failed is not sent late (fixed, 18d F2)
+
+**Where.** `src/core/link.ts`, `request()`.
+
+**What.** After `online()` resolves, a request whose waiter is gone (told at five minutes, or by a
+`drop()`) is not published, and its id is forgotten.
+
+**Re-report looks like.** "A request is published after it was rejected." **Confirmed looks like.**
+Naming the `waits.has(id)` check.
+
+## 17. Accepted in 18d, not to be graded as new
+
+18d F3 (a disconnect made offline never reaches the wallet, #113), F33 (old topics stay subscribed),
+F34 (`session().accounts` lists the page's other chains after the session's), F35 (a closed wallet
+still passes a browser wallet through) and F36 (ordering by the wallet's ids) were accepted on #111
+with rows in `SECURITY.md`. Record one that is reported with its row, as for items 1 to 3.
 
