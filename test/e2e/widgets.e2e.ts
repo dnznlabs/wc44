@@ -130,6 +130,21 @@ assert.equal(await page.evaluate(() => navigator.clipboard.readText()), ADDR);
 assert.equal(await shown(page, 'wc44-connect'), 0);
 await usable(page, 2);
 console.log('ok  a wallet in the browser is connected through <wc44-connect> with Tab and Enter alone');
+{ /* Outside a secure context there is no clipboard: the copy button reports that instead of throwing. */
+  const bare = await ctx.newPage(); bare.on('pageerror', e => errors.push(e.message));
+  await bare.addInitScript(addr => {
+    Object.defineProperty(Navigator.prototype, 'clipboard', { get: () => undefined });
+    const provider = { on() {}, request: async ({ method }: { method: string }) => (method === 'eth_chainId' ? '0xaa36a7' : [addr]) };
+    window.addEventListener('eip6963:requestProvider', () => window.dispatchEvent(new CustomEvent('eip6963:announceProvider', { detail: Object.freeze({ info: { uuid: '1', name: 'Fake Extension', icon: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>', rdns: 'example.fake' }, provider }) })));
+    document.addEventListener('wc44-error', () => { document.body.dataset['failed'] = ''; });
+  }, ADDR);
+  /* The session the page above connected is resumed here, from the same storage. */
+  await bare.goto(url);
+  await bare.click('wc44-account [part=copy-account]');
+  await bare.waitForSelector('body[data-failed]');
+  console.log('ok  with no clipboard the copy button sends wc44-error');
+  await bare.close();
+}
 /* The same wallet set again, as a framework does on each render, adds no second listener. */
 await page.evaluate(() => { for (const e of document.querySelectorAll<Host>('wc44-connect,wc44-account,wc44-log')) { const w = e.wallet; e.wallet = w; e.wallet = w; } });
 await page.click('wc44-account [part=disconnect]');

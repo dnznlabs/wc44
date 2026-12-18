@@ -724,3 +724,39 @@ test('a remembered wallet that gives no account at the resume is not named by vi
 
   assert.equal(wallet.via(), null);
 });
+
+test('a closed wallet writes nothing when a browser wallet speaks', async () => {
+  const { p, fire } = provider();
+  const { wallet, store } = setup([ext(p)]);
+  await (await wallet.connect('example.fake')).approval;
+  /* A newer client owns the record now. */
+  wallet.close(); store.set('{"via":"newer.fake","wc":null}');
+
+  fire('accountsChanged', []);
+
+  assert.equal(store.get(), '{"via":"newer.fake","wc":null}');
+});
+
+test('a provider whose on() threw once is listened to on the next connect', async () => {
+  const { p, fire } = provider();
+  let fails = 1;
+  const odd: Provider = { ...p, on(e, f) { if (fails && fails--) throw new Error('not yet'); p.on!(e, f); } };
+  const { wallet } = setup([ext(odd)]);
+  await assert.rejects((await wallet.connect('example.fake')).approval);
+  await (await wallet.connect('example.fake')).approval;
+  const seen: unknown[] = []; wallet.on('accounts', a => seen.push(a));
+
+  fire('accountsChanged', [OTHER]);
+
+  assert.deepEqual(seen, [[OTHER]]);
+});
+
+test('what the wallet said before the visitor approved does not override the approval', async () => {
+  const handlers: { [e: string]: (v: unknown) => void } = {};
+  const p: Provider = { request: async ({ method }) => { if (method === 'eth_requestAccounts') { handlers['accountsChanged']!([]); return [ADDR]; } return '0xaa36a7'; }, on(e, f) { handlers[e] = f; } };
+  const { wallet } = setup([ext(p)]);
+
+  const s = await (await wallet.connect('example.fake')).approval;
+
+  assert.deepEqual(s.accounts, [ADDR]);
+});

@@ -45,7 +45,7 @@ type Via = Pick<WalletLink, 'session' | 'wake' | 'asking' | 'request' | 'switch'
 /** A wallet the browser itself carries (an extension, or a wallet app's own browser), wrapped to
     look like a link. */
 function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[], emit: Emitter<WalletEvents>['emit'], live: () => boolean, clock: Clock, forget: () => void) {
-  let s: Session | null = null, wired = false, heard: string[] | null = null, moved = 0;
+  let s: Session | null = null, wired = 0, heard: string[] | null = null, moved = 0;
   /* A locked wallet may never answer, so a question asked with no prompt has fifteen seconds and a
      prompt five minutes. A request is not cut short: its prompt stays open in the wallet, which may
      still sign or send, and an answer thrown away could be a transaction sent twice. */
@@ -70,16 +70,17 @@ function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[],
   /* `current` says whether this connect is still the newest: one overtaken commits nothing. */
   async function open(silent: boolean, current: () => boolean = () => true): Promise<Session | null> {
     /* Listening before asking, so a change the wallet reports while it is asked is not lost. */
-    if (!wired && provider.on) {
-      wired = true;
+    /* Each listener once, and marked only once it is added: a provider that threw is tried again. */
+    if (provider.on) {
       /* An empty list is the wallet withdrawing every account; a list with nothing valid in it is ignored. */
-      provider.on('accountsChanged', v => { const a = addresses(v); if (!Array.isArray(v) || (v.length && !a.length)) return; heard = a; if (!s || !live()) return; if (!a.length) { s = null; forget(); emit('disconnect'); } else { s.accounts = a; emit('accounts', a); } });
-      provider.on('chainChanged', c => { moved = num(c); on(c); });
+      if (!(wired & 1)) { provider.on('accountsChanged', v => { const a = addresses(v); if (!Array.isArray(v) || (v.length && !a.length)) return; heard = a; if (!s || !live()) return; if (!a.length) { s = null; forget(); emit('disconnect'); } else { s.accounts = a; emit('accounts', [...a]); } }); wired |= 1; }
+      if (!(wired & 2)) { provider.on('chainChanged', c => { moved = num(c); on(c); }); wired |= 2; }
     }
     heard = null; moved = 0;
     let accounts = addresses(await (silent ? ask('eth_accounts') : ask('eth_requestAccounts', 300000)));
+    /* The answer is newer than what was heard while its prompt was open; what is heard after it is newer still. */
+    heard = null; moved = 0;
     let chain = num(await ask('eth_chainId'));
-    /* What the wallet said while it was being asked is newer than its answers. */
     if (heard) accounts = heard; if (moved) chain = moved;
     if (!current()) throw new Error('another wallet was connected');
     /* A wallet that now gives no account has ended the session it had, and the page is told. */
@@ -124,7 +125,9 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
   try { const v = JSON.parse(store.get() || '{}'); if (typeof v.via == 'string') rec.via = v.via; if (typeof v.wc == 'string') rec.wc = v.wc; } catch { /* a corrupt record is no record */ }
   const { on, emit } = createEmitter<WalletEvents>();
   /* A store that cannot be written loses the record, not the page's events: as in the relay client. */
-  const save = () => { try { store.set(JSON.stringify(rec)); } catch (e) { emit('error', e as Error); } };
+  let shut = false;
+  /* A closed wallet writes nothing, as the relay client does: a newer one may own the record now. */
+  const save = () => { if (shut) return; try { store.set(JSON.stringify(rec)); } catch (e) { emit('error', e as Error); } };
   const relay = composeWalletLink(o, { ...rest, store: { get: () => rec.wc, set: v => { rec.wc = v; save(); } } });
   /* While a browser wallet is the way in, the relay has no say: a pairing shown and then left for
      an extension must not become the session when whoever holds its link settles it later. */
@@ -194,6 +197,6 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
       if (a !== relay) relay.disconnect().catch(() => {});
       await gone;
     },
-    close() { relay.close(); },
+    close() { shut = true; relay.close(); },
   };
 }
