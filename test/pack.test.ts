@@ -67,3 +67,13 @@ test('the build refuses to pack anything the compiler writes but a declaration',
 
   assert.match(out, /the compiler wrote what the package must not: .*\.d\.ts\.map/);
 });
+
+test('the build refuses a file the compiler writes beside the bundles, outside the declarations', () => {
+  const config = readFileSync(root + 'tsconfig.lib.json', 'utf8');
+  writeFileSync(root + 'tsconfig.lib.json', config.replace('"declaration": true', '"declaration": true, "incremental": true, "tsBuildInfoFile": "npm/lib/lib.tsbuildinfo"'));
+  let out = '';
+  try { execFileSync(process.execPath, ['tools/build.ts'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { out = String((e as { stderr: string }).stderr); }
+  finally { writeFileSync(root + 'tsconfig.lib.json', config); execFileSync(process.execPath, ['tools/build.ts'], { cwd: root, stdio: 'ignore' }); }
+
+  assert.match(out, /the compiler wrote what the package must not: lib\.tsbuildinfo/);
+});

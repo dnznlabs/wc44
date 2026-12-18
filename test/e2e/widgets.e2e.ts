@@ -85,6 +85,10 @@ await page.addInitScript(addr => {
   const defined = await bare.evaluate(async () => { await import('/wc44.js' as string); const before = !!customElements.get('wc44-connect'); await import('/widgets.js' as string); return [before, ...['wc44-connect', 'wc44-account', 'wc44-log'].map(n => !!customElements.get(n))]; });
   assert.deepEqual(defined, [false, true, true, true]);
   console.log('ok  wc44.js alone defines no element, and widgets.js defines the three');
+  /* A line break in a wallet's text cannot make the log draw an entry of its own. */
+  const lines = await bare.evaluate(async () => { const { createWallet } = await import('/wc44.js' as string); const l = document.createElement('wc44-log') as HTMLElement & { wallet: unknown; write(...p: unknown[]): void }; document.body.append(l); l.wallet = createWallet({ projectId: 't', chains: [1], metadata: { name: 'x' } }); l.write('error', 'no\n00:00:00.000  late answer'); return l.shadowRoot!.querySelector('[part=log]')!.textContent!.split('\n').filter(x => x.includes('late answer')).length + ':' + l.shadowRoot!.querySelector('[part=log]')!.textContent!.split('\n').filter(x => x.startsWith('00:00:00.000')).length; });
+  assert.equal(lines, '1:0');
+  console.log('ok  one log entry is one line, whatever its text holds');
   await bare.close();
 }
 

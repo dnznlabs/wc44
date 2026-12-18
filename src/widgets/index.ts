@@ -171,7 +171,8 @@ class Wc44Log extends Base {
   #had = new WeakSet<Wallet>();
   /** Adds a line, stamped with the time. */
   write(...parts: unknown[]): void {
-    this.#lines.unshift(new Date().toISOString().slice(11, 23) + '  ' + parts.join(' '));
+    /* One entry is one line: a wallet's or a relay's text cannot draw another. */
+    this.#lines.unshift(new Date().toISOString().slice(11, 23) + '  ' + parts.join(' ').replace(/[\r\n\u2028\u2029]+/g, ' '));
     this.#lines.length = Math.min(this.#lines.length, 200); this.#written++;
     this.paint();
   }
