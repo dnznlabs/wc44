@@ -94,6 +94,7 @@ export interface Metadata {
     };
 }
 export interface Session {
+    /** The session's own chain's accounts first, then those the wallet approved on the page's other chains. */
     accounts: string[];
     chains: number[];
     chain: number;
