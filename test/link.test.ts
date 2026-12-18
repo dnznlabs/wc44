@@ -1118,8 +1118,21 @@ test('an older event of one kind is still applied after a newer one of another',
   w.send(event(80, 'chainChanged', 8453), 1110);
   await until(() => seen.length >= 2);
 
-  /* The wallet's move also drops the list it gave for chain 1, which is announced after. */
-  assert.deepEqual(seen.slice(0, 2), [[OTHER], 8453]);
+  /* The list came after the move, so the move does not drop it. */
+  assert.deepEqual(seen, [[OTHER], 8453]);
+  assert.deepEqual(link.session()!.accounts, [OTHER]);
+});
+
+test('a wallet\'s move drops the list it gave before it', async () => {
+  const { link, w } = await settled();
+  const seen: unknown[] = []; link.on('accounts', a => seen.push(a)); link.on('chain', c => seen.push(c));
+
+  w.send(event(80, 'accountsChanged', ['eip155:1:' + OTHER]), 1110);
+  await until(() => seen.length);
+  w.send(event(90, 'chainChanged', 8453), 1110);
+  await until(() => seen.length === 3);
+
+  assert.deepEqual(seen, [[OTHER], 8453, [ADDR]]);
 });
 
 test('a session shows the accounts on its own chain first, and none on a chain the page did not give', async () => {

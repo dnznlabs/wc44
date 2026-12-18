@@ -391,8 +391,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       const ev = q.event || {}, chain = Number.isSafeInteger(ev.data) || /^(0x[0-9a-f]{1,13}|\d{1,15})$/i.test(str(ev.data) || '') ? Number(ev.data) : 0;
       /* MetaMask adds the network it is on to every session and announces it at once, asked for or
          not. Following it would send a testnet page's transactions to mainnet. */
-      /* A list an `accountsChanged` gave was for the chain the wallet left. */
-      if (ev.name === 'chainChanged' && asked(chain) && chainsOf(s).includes(chain)) move(s, chain, true);
+      /* A list an `accountsChanged` gave was for the chain the wallet left, unless it came after the move. */
+      if (ev.name === 'chainChanged' && asked(chain) && chainsOf(s).includes(chain)) move(s, chain, m.id > (last['accounts'] || 0));
       if (ev.name === 'accountsChanged') {
         /* As CAIP-10 on one of the page's chains in the session, as the namespaces are read; bare
            only when the event says it is for the session's own chain. */
