@@ -70,7 +70,7 @@ Naming the settle in `resume()`.
 **What.** A bare `accountsChanged` address is taken only when the event's `chainId` names the
 session's chain; a CAIP-10 one only on a page chain in the session. A wallet's `chainChanged` drops the
 list only when it is newer than the list (#105). `session().chains` lists only the page's chains, and
-`accounts` hands out copies. Known gap (Lakos on #105): a bare list sent after an older move but
+`accounts` hands out copies. Known gap (the review of #105): a bare list sent after an older move but
 delivered before it names the new chain while the session is on the old, so it is not taken, and the
 namespaces' accounts on the new chain are shown. That is the relay-reorder class of 18b F3, accepted:
 graded as a narrower gap, not new, if reported.
@@ -93,7 +93,7 @@ like.** Naming the counter.
 **Where.** `src/core/link.ts`, `request()`.
 
 **What.** The message is built through JSON before the first `await`, so params that cannot be sent
-reject at once and are not kept, and later edits by the page change nothing. Known looseness (Lakos on
+reject at once and are not kept, and later edits by the page change nothing. Known looseness (the review of
 #104): `sent` is set once the socket is open, before `publish()` runs, so an id is still kept if the
 publish then fails before anything leaves; a late answer then arrives as `result`. Graded as a
 narrower gap, not new, if reported.
@@ -143,7 +143,7 @@ that reports one has found an accepted item: record it with its row, as for item
 **Where.** `src/core/wallet.ts`, `open()`'s `commit` and `connect()`.
 
 **What.** The record names the wallet as `open()` sets the session, so an event that follows the last
-answer at once is heard. Known edge (Lakos on #109): a withdrawal heard after `commit` but before the
+answer at once is heard. Known edge (the review of #109): a withdrawal heard after `commit` but before the
 approval settles emits `disconnect` with no `session` before it, and the approval rejects with "the
 wallet gave no account". The state is right; graded as a narrower gap, not new, if reported.
 
