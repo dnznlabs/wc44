@@ -1171,13 +1171,35 @@ test('an answer whose key the agreement refuses is no answer, and the wallet\'s 
 });
 
 test('a pairing overtaken by another before it was offered says so', async () => {
-  const { link } = setup();
+  const relay = createMemoryRelay();
+  let release!: () => void, held = false;
+  const gate = new Promise<void>(r => { release = r; });
+  /* The first offer is held at the relay until the second pairing is made, so the order is fixed (#89). */
+  const transport = (url: string) => {
+    const sock = relay.transport(url), send = sock.send.bind(sock);
+    sock.send = (d: string) => { if (!held && JSON.parse(d).method === 'irn_publish') { held = true; void gate.then(() => send(d)); return; } send(d); };
+    return sock;
+  };
+  const link = composeWalletLink(OPTS, { store: createMemoryStore(), transport, clock: createSystemClock(), ...CRYPTO });
+  const one = link.connect();
+  while (!held) await new Promise(r => setTimeout(r, 1));
 
-  const [first, second] = await Promise.allSettled([link.connect(), link.connect()]);
+  const two = await link.connect().finally(release);
+  const [first, second] = await Promise.allSettled([one, Promise.resolve(two)]);
 
   assert.equal(first.status, 'rejected');
   assert.match(String((first as PromiseRejectedResult).reason), /a new pairing was started/);
   assert.equal(second.status, 'fulfilled');
+});
+
+test('disconnecting with only a pairing on offer closes the socket', async () => {
+  const relay = createMemoryRelay(), t = watched(relay);
+  const link = composeWalletLink(OPTS, { store: createMemoryStore(), transport: t.transport, clock: createMemoryClock(AT), ...CRYPTO });
+  await link.connect();
+
+  await link.disconnect();
+
+  assert.deepEqual(t.socks.map(x => x.readyState), [3]);
 });
 
 test('a live session with nothing waiting is reconnected after a drop', async () => {
