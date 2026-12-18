@@ -45,7 +45,7 @@ type Via = Pick<WalletLink, 'session' | 'wake' | 'asking' | 'request' | 'switch'
 /** A wallet the browser itself carries (an extension, or a wallet app's own browser), wrapped to
     look like a link. */
 function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[], emit: Emitter<WalletEvents>['emit'], live: () => boolean, clock: Clock, forget: () => void) {
-  let s: Session | null = null, wired = false;
+  let s: Session | null = null, wired = false, heard: string[] | null = null, moved = 0;
   /* A locked wallet may never answer, so a question asked with no prompt has fifteen seconds and a
      prompt five minutes. A request is not cut short: its prompt stays open in the wallet, which may
      still sign or send, and an answer thrown away could be a transaction sent twice. */
@@ -67,21 +67,27 @@ function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[],
   const move = (chain: number) => within(call({ method: SWITCH, params: [{ chainId: '0x' + chain.toString(16) }] }), 300000);
   const back = (chain: number) => { if (chains.includes(chain)) away.clear(); else if (!away.has(chain)) { away.add(chain); move(chains[0]!).catch(() => {}); } };
   const on = (c: unknown) => { const chain = num(c); if (!s || !live() || s.chain === chain || !Number.isSafeInteger(chain) || chain < 1) return; s.chain = chain; s.chains = [chain]; emit('chain', chain); back(chain); };
-  async function open(silent: boolean): Promise<Session | null> {
-    const accounts = addresses(await (silent ? ask('eth_accounts') : ask('eth_requestAccounts', 300000)));
+  /* `current` says whether this connect is still the newest: one overtaken commits nothing. */
+  async function open(silent: boolean, current: () => boolean = () => true): Promise<Session | null> {
+    /* Listening before asking, so a change the wallet reports while it is asked is not lost. */
+    if (!wired && provider.on) {
+      wired = true;
+      /* An empty list is the wallet withdrawing every account; a list with nothing valid in it is ignored. */
+      provider.on('accountsChanged', v => { const a = addresses(v); if (!Array.isArray(v) || (v.length && !a.length)) return; heard = a; if (!s || !live()) return; if (!a.length) { s = null; forget(); emit('disconnect'); } else { s.accounts = a; emit('accounts', a); } });
+      provider.on('chainChanged', c => { moved = num(c); on(c); });
+    }
+    heard = null; moved = 0;
+    let accounts = addresses(await (silent ? ask('eth_accounts') : ask('eth_requestAccounts', 300000)));
+    let chain = num(await ask('eth_chainId'));
+    /* What the wallet said while it was being asked is newer than its answers. */
+    if (heard) accounts = heard; if (moved) chain = moved;
+    if (!current()) throw new Error('another wallet was connected');
     /* A wallet that now gives no account has ended the session it had, and the page is told. */
     if (!accounts.length) { if (s && live()) { s = null; forget(); emit('disconnect'); } s = null; return null; }
-    const chain = num(await ask('eth_chainId'));
     if (!Number.isSafeInteger(chain) || chain < 1) throw new Error('the wallet gave no chain');
     s = { accounts, chains: [chain], chain, wallet: { name, icons: inline(icon) ? [icon] : [] } };
     /* Only when the user asked to connect: a page that is merely loading raises no prompt. */
     if (!silent) { away.clear(); back(chain); }
-    if (!wired && provider.on) {
-      wired = true;
-      /* An empty list is the wallet withdrawing every account; a list with nothing valid in it is ignored. */
-      provider.on('accountsChanged', v => { const a = addresses(v); if (!s || !live() || !Array.isArray(v) || (v.length && !a.length)) return; if (!a.length) { s = null; forget(); emit('disconnect'); } else { s.accounts = a; emit('accounts', a); } });
-      provider.on('chainChanged', on);
-    }
     return copy();
   }
   /* The page gets a copy: the guard on requests reads this one. */
@@ -140,13 +146,15 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
   const find = (id: string | null) => known().find(x => x.id === id);
   const active = (): Via | null => (rec.via === 'relay' ? relay : rec.via ? inj : null);
   wallets.watch(() => emit('wallets', list()));
+  const session = () => { const a = active(); return a ? a.session() : null; };
 
   return {
     on,
     wallets: list,
-    session: () => { const a = active(); return a ? a.session() : null; },
+    session,
     capabilities: relay.capabilities,
-    via: () => rec.via,
+    /* Named only while there is a session: a wallet that gave no account at the resume connects nothing. */
+    via: () => (session() ? rec.via : null),
     async connect(id) {
       if (id) {
         const d = find(id); if (!d) throw new Error('that wallet is not in this browser');
@@ -155,7 +163,7 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
            pairing still on offer. Only the newest attempt may: one overtaken by another connect or a
            disconnect while its prompt was open answers nothing. */
         const n = ++attempt;
-        const approval = l.open(false).then(s => { if (n !== attempt) throw new Error('another wallet was connected'); if (!s) throw new Error('the wallet gave no account'); inj = l; rec.via = id; save(); relay.disconnect().catch(() => {}); emit('session', s); return s; });
+        const approval = l.open(false, () => n === attempt).then(s => { if (!s) throw new Error('the wallet gave no account'); inj = l; rec.via = id; save(); relay.disconnect().catch(() => {}); emit('session', s); return s; });
         approval.catch(() => {});
         return { approval };
       }
@@ -170,7 +178,7 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
       for (let i = 0; i < 10 && !find(rec.via); i++) await new Promise<void>(r => rest.clock.after(50, r));
       /* A wallet that no longer announces itself is forgotten, so it cannot stand in a relay session's way. */
       const d = find(rec.via); if (!d) { rec.via = null; save(); return null; }
-      const n = attempt, l = inj = link(d), s = l.session() || await l.open(true);
+      const n = attempt, l = inj = link(d), s = l.session() || await l.open(true, () => n === attempt).catch(e => (n === attempt ? Promise.reject(e) : null));
       /* A disconnect or another connect while the wallet was asked has the last word. */
       return n === attempt && rec.via === d.id ? s : null;
     })().finally(() => { resuming = null; }),

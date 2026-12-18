@@ -798,7 +798,7 @@ test('the socket is reopened more slowly each time, and no longer once the pairi
   assert.deepEqual(tries, [1, 3, 7, 15, 31, 61, 91, 121, 151, 181, 211, 241, 271]);
 });
 
-test('a frame that does not authenticate is reported once however often it comes, and one far too long is not read at all', async () => {
+test('a frame that does not authenticate is reported once however often it comes, a long one included', async () => {
   const { link, relay, w } = await settled();
   const errors: Error[] = []; link.on('error', e => errors.push(e));
   const peer = relay.peer(), junk = Buffer.concat([Buffer.from([0]), Buffer.alloc(60, 7)]).toString('base64');
@@ -810,7 +810,7 @@ test('a frame that does not authenticate is reported once however often it comes
   await quiet();
 
   assert.equal(twice, 1);
-  assert.equal(errors.length, 1);
+  assert.equal(errors.length, 2);
   assert.equal(await link.request({ method: 'personal_sign' }), '0xfeed');
 });
 
@@ -1475,4 +1475,82 @@ test('a fetch of held messages that fails opens another socket', async () => {
   clock.advance(1000); await quiet();
 
   assert.equal(t.socks.length, 2);
+});
+
+test('an answer longer than any earlier cap is still delivered to its waiter', async () => {
+  const big = '0x' + 'ab'.repeat(200000);
+  const { link } = await settled({}, undefined, () => ({ result: big }));
+
+  const got = await link.request({ method: 'eth_call' });
+
+  assert.equal(got, big);
+});
+
+test('an account the wallet names on a chain the page never asked for is not shown', async () => {
+  const { link, w } = await settled({ accounts: ['eip155:1:' + ADDR, 'eip155:11155111:' + OTHER] });
+  const seen: string[][] = []; link.on('accounts', a => seen.push(a));
+
+  w.send(event(99, 'accountsChanged', ['eip155:11155111:' + OTHER]), 1110); await quiet();
+  w.send(event(100, 'accountsChanged', ['eip155:1:' + OTHER]), 1110); await until(() => seen.length);
+
+  assert.deepEqual(seen, [[OTHER]]);
+});
+
+test('after a switch the accounts are the new chain\'s, not the list an event gave for the old one', async () => {
+  const { link, w } = await settled({ accounts: ['eip155:1:' + ADDR, 'eip155:8453:' + ADDR] });
+  w.send(event(101, 'accountsChanged', ['eip155:1:' + OTHER]), 1110); await until(() => link.session()!.accounts[0] === OTHER);
+
+  await link.switch(8453);
+
+  assert.deepEqual(link.session()!.accounts, [ADDR]);
+});
+
+test('a chainChanged the wallet sent before the page switched does not undo the switch', async () => {
+  const { link, w } = await settled();
+  w.send(event(200, 'accountsChanged', ['eip155:1:' + ADDR]), 1110); await quiet();
+  await link.switch(8453);
+
+  w.send(event(150, 'chainChanged', 1), 1110); await quiet();
+
+  assert.equal(link.session()!.chain, 8453);
+});
+
+test('a closed client writes nothing to the record', async () => {
+  const { link, store } = await settled();
+  link.close();
+  /* A newer client on the same store has written since. */
+  store.set(JSON.stringify({ rk: null, pending: null, session: null, reqs: {} }));
+  const before = store.get();
+
+  await link.resume().catch(() => {});
+
+  assert.equal(store.get(), before);
+});
+
+test('a pairing the wallet has answered is no longer offered', async () => {
+  const { link, store } = await settled({ hold: true });
+  await until(() => JSON.parse(store.get()!).pending?.session);
+
+  const offered = link.pairing();
+
+  assert.equal(offered, null);
+});
+
+test('a disconnect with nothing left to wait for closes the socket', async () => {
+  const relay = createMemoryRelay(), t = watched(relay);
+  const link = composeWalletLink(OPTS, { store: createMemoryStore(), transport: t.transport, clock: createSystemClock(), ...CRYPTO });
+  const { uri, approval } = await link.connect(); wallet(relay, uri, () => null); await approval;
+
+  await link.disconnect(); await quiet();
+
+  assert.ok(t.socks.every(s => s.readyState !== 1));
+});
+
+test('the session handed to the page is a copy', async () => {
+  const { link } = await settled();
+
+  const s = link.session()!; s.accounts.push(OTHER); (s.wallet as { name?: string }).name = 'x';
+
+  assert.deepEqual(link.session()!.accounts, [ADDR]);
+  assert.notEqual(link.session()!.wallet.name, 'x');
 });

@@ -691,3 +691,36 @@ test('a browser request naming a chain of 0 or NaN is refused', async () => {
 
   for (const chain of [0, NaN]) await assert.rejects(wallet.request({ method: 'personal_sign', chain }), /not /);
 });
+
+test('an account change the wallet reports while it is being connected is kept', async () => {
+  const handlers: { [e: string]: (v: unknown) => void } = {};
+  const p: Provider = { request: async ({ method }) => { if (method === 'eth_chainId') { handlers['accountsChanged']!([OTHER]); return '0xaa36a7'; } return [ADDR]; }, on(e, f) { handlers[e] = f; } };
+  const { wallet } = setup([ext(p)]);
+
+  const s = await (await wallet.connect('example.fake')).approval;
+
+  assert.deepEqual(s.accounts, [OTHER]);
+});
+
+test('an overtaken connect to the same wallet does not overwrite the newer one\'s session', async () => {
+  const answers: ((v: unknown) => void)[] = [];
+  const p: Provider = { request: ({ method }) => (method === 'eth_requestAccounts' ? new Promise(r => answers.push(r)) : Promise.resolve('0xaa36a7')) };
+  const { wallet } = setup([ext(p)]);
+  const older = (await wallet.connect('example.fake')).approval; older.catch(() => {});
+  const newer = (await wallet.connect('example.fake')).approval;
+
+  answers[1]!([OTHER]); await newer;
+  answers[0]!([ADDR]); await older.catch(() => {});
+
+  assert.deepEqual(wallet.session()!.accounts, [OTHER]);
+});
+
+test('a remembered wallet that gives no account at the resume is not named by via()', async () => {
+  const { p } = provider([]);
+  const store = createMemoryStore(JSON.stringify({ via: 'example.fake', wc: null }));
+  const wallet = composeWallet(OPTS, { store, transport: createMemoryRelay().transport, clock: createSystemClock(), wallets: createMemoryWallets([ext(p)]), ...CRYPTO });
+
+  await wallet.resume();
+
+  assert.equal(wallet.via(), null);
+});
