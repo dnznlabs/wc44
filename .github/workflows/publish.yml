@@ -6,6 +6,12 @@
 # The first version has no package to set a trusted publisher on, so it goes out with a granular,
 # stage-only token in the secret NPM_TOKEN. Once the trusted publisher is set up the secret is deleted,
 # and the same step stages by OIDC with no token.
+#
+# The approval is a gate only under two npm settings, both the scope owner's (M03 criterion 8): the
+# token has no 2FA bypass, with the package's publishing access set to require 2FA and disallow
+# tokens once it exists; and the trusted publisher allows staging only, never direct publishing.
+# The actions are pinned by commit: this job can mint an OIDC token and, the first time, holds the
+# npm token.
 name: publish
 
 on:
@@ -27,7 +33,13 @@ jobs:
       # Provenance, and trusted publishing once it is set up.
       id-token: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      # Only what was merged: a tag on a commit that is not on main stages nothing.
+      - name: The tagged commit is on main
+        run: git merge-base --is-ancestor HEAD origin/main
 
       - name: The tag is the package's version
         shell: bash
@@ -39,7 +51,7 @@ jobs:
             exit 1
           fi
 
-      - uses: jetify-com/devbox-install-action@v0.15.0
+      - uses: jetify-com/devbox-install-action@8c6a66ed6273138b1915457069de78cb52fe3bd7 # v0.15.0
         with:
           devbox-version: 0.22.0
           enable-cache: true
