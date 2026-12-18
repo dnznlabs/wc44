@@ -60,6 +60,12 @@ header go, and home directories and the OS user's name are rewritten, since a le
 where a checkout sits. The removal is by known field, so it would fail open on a harness that adds
 one; `audit-redact.sh check` asserts the result before a run counts as complete.
 
+A leg can still read past its tree, and what it prints lands in its transcript. The legs run
+without `BETTERLEAKS_CONFIG` and are told to read nothing outside the tree, because on 2026-12-17c
+the codex leg followed a machine-wide instruction to find that profile and printed it. The commit's
+secret scan is the backstop: when it refuses a run's files, the block is cut by hand, replaced by a
+line saying what was cut, and the PR says so (#75).
+
 One directory per audit date. **Audits are append-only: a past audit is never edited**, because the
 rollup of a later audit cites it. A finding that turns out to be wrong is corrected in the *next*
 audit's `AUDIT.md`, marked as superseding, the same way decisions are. `make audit` enforces that
