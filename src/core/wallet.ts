@@ -68,7 +68,7 @@ function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[],
   const back = (chain: number) => { if (chains.includes(chain)) away.clear(); else if (!away.has(chain)) { away.add(chain); move(chains[0]!).catch(() => {}); } };
   const on = (c: unknown) => { const chain = num(c); if (!s || !live() || s.chain === chain || !Number.isSafeInteger(chain) || chain < 1) return; s.chain = chain; s.chains = [chain]; emit('chain', chain); back(chain); };
   /* `current` says whether this connect is still the newest: one overtaken commits nothing. */
-  async function open(silent: boolean, current: () => boolean = () => true): Promise<Session | null> {
+  async function open(silent: boolean, current: () => boolean = () => true, commit = () => {}): Promise<Session | null> {
     /* Listening before asking, so a change the wallet reports while it is asked is not lost. */
     /* Each listener once, and marked only once it is added: a provider that threw is tried again. */
     if (provider.on) {
@@ -87,6 +87,8 @@ function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[],
     if (!accounts.length) { if (s && live()) { s = null; forget(); emit('disconnect'); } s = null; return null; }
     if (!Number.isSafeInteger(chain) || chain < 1) throw new Error('the wallet gave no chain');
     s = { accounts, chains: [chain], chain, wallet: { name, icons: inline(icon) ? [icon] : [] } };
+    /* The record names the wallet in the same step, so an event that follows at once is heard. */
+    commit();
     /* Only when the user asked to connect: a page that is merely loading raises no prompt. */
     if (!silent) { away.clear(); back(chain); }
     return copy();
@@ -166,7 +168,7 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
            pairing still on offer. Only the newest attempt may: one overtaken by another connect or a
            disconnect while its prompt was open answers nothing. */
         const n = ++attempt;
-        const approval = l.open(false, () => n === attempt).then(s => { if (!s) throw new Error('the wallet gave no account'); inj = l; rec.via = id; save(); relay.disconnect().catch(() => {}); emit('session', s); return s; });
+        const approval = l.open(false, () => n === attempt, () => { inj = l; rec.via = id; save(); }).then(s => { if (!s || !l.session()) throw new Error('the wallet gave no account'); relay.disconnect().catch(() => {}); emit('session', l.session()!); return l.session()!; });
         approval.catch(() => {});
         return { approval };
       }

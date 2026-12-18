@@ -760,3 +760,17 @@ test('what the wallet said before the visitor approved does not override the app
 
   assert.deepEqual(s.accounts, [ADDR]);
 });
+
+test('a withdrawal that follows the connect\'s last answer at once is heard', async () => {
+  for (let d = 0; d < 8; d++) {
+    const handlers: { [e: string]: (v: unknown) => void } = {};
+    const later = (n: number, f: () => void): void => { if (n) queueMicrotask(() => later(n - 1, f)); else f(); };
+    const p: Provider = { request: async ({ method }) => { if (method !== 'eth_chainId') return [ADDR]; later(d, () => handlers['accountsChanged']!([])); return '0xaa36a7'; }, on(e, f) { handlers[e] = f; } };
+    const { wallet } = setup([ext(p)]);
+
+    await (await wallet.connect('example.fake')).approval.catch(() => {});
+    await new Promise(r => setTimeout(r, 5));
+
+    assert.equal(wallet.session(), null, 'after ' + d + ' microtasks');
+  }
+});
