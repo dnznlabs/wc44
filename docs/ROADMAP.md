@@ -21,7 +21,7 @@ Loading the library through `deck` is not this project's work (#2).
 
 ## Decisions
 
-Ruled by Denizen in Claude Code on 2026-12-14 and written on #2. His ruling 1 was the switch of focus to this project, recorded in the handbook's `FOCUS.md`.
+Ruled by Denizen in Claude Code on 2026-12-14 and written on #2. Their ruling 1 was the switch of focus to this project, recorded in the handbook's `FOCUS.md`.
 
 1. **The core is rewritten in strict TypeScript behind ports, as gw44 is, and ships its types.** Ruling 2 on #2. The prototype in `src/` is the behavioural reference and is replaced, not extended.
 2. **Widgets, themes and documentation are plain static pages first; the on-chain site is its own later milestone,** added with `add.sh onchain-dapp ../design-base`. Ruling 3 on #2. Rejected: installing the fragment at the start, which brings Foundry and contract review in before there is a site to store.
@@ -42,7 +42,7 @@ Ruled by Denizen on Telegram on 2026-12-17, on [#29](https://github.com/dnznlabs
 
 9. **M02's widget set is three elements: `<wc44-connect>`, `<wc44-account>` and `<wc44-log>`.** `<wc44-connect>` is the picker: browser wallets, the QR code, the links and a copy button. `<wc44-account>` shows the wallet, account, chain and relay status, with "Open the wallet to approve" and Disconnect. `<wc44-log>` is the event log, which a page may leave out. Signing and sending stay page code, the dev wallet's included. Rejected: one `<wc44-wallet>` element with attributes hiding its parts, because a site could not place the account and the picker apart; and adding `<wc44-sign>` and `<wc44-send>`, because what a dapp signs or sends is its own, so every real site would replace them while they still added size and became public interface at M03.
 
-Asked for by Denizen on 2026-12-17 after using the widgets on a phone, and built by him in [#48](https://github.com/dnznlabs/wc44/pull/48):
+Asked for by Denizen on 2026-12-17 after using the widgets on a phone, and built in [#48](https://github.com/dnznlabs/wc44/pull/48):
 
 10. **On a phone, the widgets offer what a phone can use, and nothing else.** Decision 9's three elements and its boundary are unchanged. What two of them show is refined:
     - **Pairing on its own.** On a phone or tablet (`(hover: none) and (pointer: coarse)`) with no wallet in the browser, `<wc44-connect>` starts the relay pairing itself the first time it is on screen, once, and not again after a session has been there and ended (#74, ruled 2026-12-17). It waits for `resume()` and leaves alone a pairing already offered (`Wallet.pairing()`), so a tab the phone reloads while its user is in the wallet keeps the pairing they approved. The attribute `manual` turns this off.

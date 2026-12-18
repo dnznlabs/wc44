@@ -18,7 +18,7 @@ Every command runs from the repo root through `devbox run --`. Baseline at `6f94
 8. **The documentation is complete by check.** `/docs` shows how to use the library alone and with the widgets. `make check` runs a check that fails when an element name, an attribute, an event or a `--wc44-` property in the widgets' source does not appear on that page.
 9. **By keyboard.** An e2e run connects the stubbed browser wallet through `<wc44-connect>` with Tab and Enter alone. Every control in each element's shadow root is a `button` or an `a` with an accessible name.
 10. **Still one chunk.** `make size` prints `widgets.js` and the `dev` theme, minified and gzipped. It fails when `wc44.js`, `qr.js`, `widgets.js` and the `dev` theme together pass 24,000 B gzipped. At close, README § Motivation's figures equal what `make size` prints at the closing commit.
-11. **Real phones, through the widgets, on the build that ships.** The Product Owner runs the dev wallet from the closing build, over https, against the real relay, using the same devices as #18 (decision 8 for the Android rows, unless he rules otherwise). The rows are MetaMask, Trust and Rainbow by QR code from desktop Chrome and by link from the phone's own browser, plus Tangem by QR code. Each row connects, signs with `personal_sign`, sends 0 ETH to its own account on Sepolia with a transaction that mines, and disconnects from the wallet's side with the page noticing. On the link rows, signing and sending go through `<wc44-account>`'s "Open the wallet to approve". Rows are recorded in an issue with device, OS, browser and wallet versions. A row not run is counted apart, not as a pass. These link rows are also the first written result for MetaMask and Rainbow under the app-scheme-first `wake()` of #23.
+11. **Real phones, through the widgets, on the build that ships.** The Product Owner runs the dev wallet from the closing build, over https, against the real relay, using the same devices as #18 (decision 8 for the Android rows, unless the Product Owner rules otherwise). The rows are MetaMask, Trust and Rainbow by QR code from desktop Chrome and by link from the phone's own browser, plus Tangem by QR code. Each row connects, signs with `personal_sign`, sends 0 ETH to its own account on Sepolia with a transaction that mines, and disconnects from the wallet's side with the page noticing. On the link rows, signing and sending go through `<wc44-account>`'s "Open the wallet to approve". Rows are recorded in an issue with device, OS, browser and wallet versions. A row not run is counted apart, not as a pass. These link rows are also the first written result for MetaMask and Rainbow under the app-scheme-first `wake()` of #23.
 
 ## Out of scope
 
@@ -30,7 +30,7 @@ Every command runs from the repo root through `devbox run --`. Baseline at `6f94
 
 ## Needs from the Product Owner
 
-- **Devices and wallets for criterion 11:** those of #18. Each wallet's account needs enough Sepolia ETH for one transaction's gas. The Android rows run on the emulator under decision 8 unless he says otherwise.
+- **Devices and wallets for criterion 11:** those of #18. Each wallet's account needs enough Sepolia ETH for one transaction's gas. The Android rows run on the emulator under decision 8 unless the Product Owner says otherwise.
 - **Nothing else:** no funds on a public chain, no credential beyond the dev project ID, and no external action.
 
 ## Order

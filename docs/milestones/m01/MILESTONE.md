@@ -28,7 +28,7 @@ Every command runs from the repo root through `devbox run --`. Baseline at `182a
 
 - **Devices and wallets for criteria 1 and 8:** an iPhone and an Android phone, with MetaMask, Trust, Rainbow and Coinbase Wallet installed, plus a Tangem card, and each wallet's account holding enough Sepolia ETH for one transaction's gas. A phone reaches the page only over https, so the dev wallet is served through a tunnel (README § Development).
 - **A ruling on #3,** or its default, before criterion 6's test is written.
-- **Nothing else:** no funds on a public chain, no credential beyond the dev project ID he already holds, and no external action.
+- **Nothing else:** no funds on a public chain, no credential beyond the dev project ID the Product Owner already holds, and no external action.
 
 ## Order
 
