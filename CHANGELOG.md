@@ -2,6 +2,14 @@
 
 `@dnzn/wc44` on npm. In `0.x` a breaking change is a minor version; `test/fixtures/api.txt` is the interface each entry is held to.
 
+## 0.1.1 — 2026-12-18
+
+The same code as 0.1.0; `lib/` is unchanged.
+
+- The README is shorter, and the library, widgets and styling are documented in [`docs/GUIDE.md`](docs/GUIDE.md).
+- The licence names Ðenizen.
+- The first version staged by the publish workflow, by trusted publishing with provenance.
+
 ## 0.1.0 — 2026-12-18
 
 The first version.
