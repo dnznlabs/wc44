@@ -24,11 +24,11 @@ A page stored on chain pays for every byte it loads. A contract holds at most 24
 | LIBRARY | MINIFIED | GZIPPED | CHUNKS ON CHAIN | GAS TO STORE |
 |:---|---:|---:|---:|---:|
 | `@walletconnect/sign-client` 2.26.1 | 440.1 KB | 133.6 KB | 6 | 27.4 M |
-| `wc44.js` | 24.3 KB | 9.3 KB | 1 | 1.9 M |
-| `wc44.js` and `qr.js` | 27.2 KB | 10.8 KB | 1 | 2.2 M |
-| `wc44.js`, `qr.js`, `widgets.js` and the `dev` theme | 34.7 KB | 13.5 KB | 1 | 2.8 M |
+| `wc44.js` | 25.0 KB | 9.5 KB | 1 | 1.9 M |
+| `wc44.js` and `qr.js` | 27.9 KB | 11.0 KB | 1 | 2.3 M |
+| `wc44.js`, `qr.js`, `widgets.js` and the `dev` theme | 35.4 KB | 13.8 KB | 1 | 2.8 M |
 
-`make size` at `v0.1.0`: minified by esbuild, gzip level 9, 1 KB = 1,024 B; gas is the code deposit alone. The official client is measured without its modal.
+`make size` at `v0.1.2`: minified by esbuild, gzip level 9, 1 KB = 1,024 B; gas is the code deposit alone. The official client is measured without its modal.
 
 The difference is scope, not compression: wc44 is only the dapp's side, only for EVM chains, and uses the browser's cryptography instead of bundling its own.
 
@@ -38,7 +38,7 @@ The difference is scope, not compression: wc44 is only the dapp's side, only for
 
 | STATUS | VERSION | AUDIT |
 |:---|:---|:---|
-| `pre-mvp` | [`0.1.1`](https://www.npmjs.com/package/@dnzn/wc44) | two-model agent review, 2026-12-18; no external audit; see [SECURITY.md](SECURITY.md) |
+| `pre-mvp` | [`0.1.2`](https://www.npmjs.com/package/@dnzn/wc44) | two-model agent review, 2026-12-19; no external audit; see [SECURITY.md](SECURITY.md) |
 
 The interface is not settled: in `0.x` a breaking change is a minor version, listed in the [changelog](CHANGELOG.md). Connected by QR code and link with MetaMask and Rainbow, and by QR code with Trust and Tangem, on iPhone and Android. Coinbase Wallet does not take a pairing.
 
@@ -88,7 +88,7 @@ The bare specifiers need a bundler, or an import map naming `lib/wc44.js` and `l
 A page stored on chain loads no package: copy the built files into your dapp's source, and they are stored with it.
 
 ```bash
-npm pack @dnzn/wc44@0.1.1 && tar xzf dnzn-wc44-0.1.1.tgz   # npm checks the tarball against the registry
+npm pack @dnzn/wc44@0.1.2 && tar xzf dnzn-wc44-0.1.2.tgz   # npm checks the tarball against the registry
 mkdir -p src/wc44 && cp package/lib/{wc44,qr,widgets}.js package/lib/themes/dev.css src/wc44/
 ```
 
