@@ -2,6 +2,10 @@
 
 `@dnzn/wc44` on npm. In `0.x` a breaking change is a minor version; `test/fixtures/api.txt` is the interface each entry is held to.
 
+## Unreleased
+
+- A connect to a browser wallet whose provider was replaced, refused or still waiting, no longer stops the live session hearing the old provider; the new one takes over at the approval (#147).
+
 ## 0.1.2 — 2026-12-19
 
 Fixes from the review of 0.1.0, reviewed again by the self-audit of record, [`audits/2026-12-19`](audits/2026-12-19/); accepted findings are in [`SECURITY.md`](SECURITY.md). The four built files together are 13.8 KB gzipped. No change to the interface.
