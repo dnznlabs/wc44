@@ -50,6 +50,10 @@ Alpha software. Nothing here has been reviewed by anyone but its authors and the
 
 ## Usage
 
+Two ways in: from npm, for a page with a build, or vendored, for a dapp stored on chain.
+
+### From npm
+
 ```bash
 npm install @dnzn/wc44
 ```
@@ -77,7 +81,29 @@ npm install @dnzn/wc44
 </script>
 ```
 
-The bare specifiers need a bundler, or an import map naming `lib/wc44.js` and `lib/widgets.js`. Without the widgets, `wallet.connect()` returns the pairing link for your own interface, and `@dnzn/wc44/qr` draws it as a QR code; the [guide](docs/GUIDE.md) covers the API, the events, the widgets and their styling.
+The bare specifiers need a bundler, or an import map naming `lib/wc44.js` and `lib/widgets.js`.
+
+### Vendored, for an on-chain dapp
+
+A page stored on chain loads no package: copy the built files into your dapp's source, and they are stored with it.
+
+```bash
+npm pack @dnzn/wc44@0.1.0 && tar xzf dnzn-wc44-0.1.0.tgz   # npm checks the tarball against the registry
+mkdir -p src/wc44 && cp package/lib/{wc44,qr,widgets}.js package/lib/themes/dev.css src/wc44/
+```
+
+```html
+<link rel="stylesheet" href="wc44/dev.css">
+<script type="module">
+  import { createWallet, createLocalStore } from './wc44/wc44.js';
+  import './wc44/widgets.js'; // loads ./qr.js from beside itself
+  // ...the rest as above
+</script>
+```
+
+The files are minified ES modules with no imports outside themselves, so they need no build step; keep them as published, under one version. Take only what the page uses: `wc44.js` alone, with `qr.js` for your own interface, or all four for the widgets (sizes in [Motivation](#motivation)).
+
+Without the widgets, `wallet.connect()` returns the pairing link for your own interface, and `qr.js` draws it as a QR code; the [guide](docs/GUIDE.md) covers the API, the events, the widgets and their styling.
 
 **A project ID.** A phone wallet needs a Reown project ID: create a project at [dashboard.reown.com](https://dashboard.reown.com) and list your domains on its allowlist. The ID is public; the allowlist is what keeps other sites from using it, so leave `localhost` off. A wallet in the browser needs no ID.
 
