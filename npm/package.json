@@ -1,6 +1,6 @@
 {
   "name": "@dnzn/wc44",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A WalletConnect v2 dapp client and browser-wallet front for EVM chains, small enough to store in one contract",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/dnznlabs/wc44.git", "directory": "npm" },

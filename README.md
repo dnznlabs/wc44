@@ -38,7 +38,7 @@ The difference is scope, not compression: wc44 is only the dapp's side, only for
 
 | STATUS | VERSION | AUDIT |
 |:---|:---|:---|
-| `pre-mvp` | [`0.1.0`](https://www.npmjs.com/package/@dnzn/wc44) | two-model agent review, 2026-12-18; no external audit; see [SECURITY.md](SECURITY.md) |
+| `pre-mvp` | [`0.1.1`](https://www.npmjs.com/package/@dnzn/wc44) | two-model agent review, 2026-12-18; no external audit; see [SECURITY.md](SECURITY.md) |
 
 The interface is not settled: in `0.x` a breaking change is a minor version, listed in the [changelog](CHANGELOG.md). Connected by QR code and link with MetaMask and Rainbow, and by QR code with Trust and Tangem, on iPhone and Android. Coinbase Wallet does not take a pairing.
 
@@ -88,7 +88,7 @@ The bare specifiers need a bundler, or an import map naming `lib/wc44.js` and `l
 A page stored on chain loads no package: copy the built files into your dapp's source, and they are stored with it.
 
 ```bash
-npm pack @dnzn/wc44@0.1.0 && tar xzf dnzn-wc44-0.1.0.tgz   # npm checks the tarball against the registry
+npm pack @dnzn/wc44@0.1.1 && tar xzf dnzn-wc44-0.1.1.tgz   # npm checks the tarball against the registry
 mkdir -p src/wc44 && cp package/lib/{wc44,qr,widgets}.js package/lib/themes/dev.css src/wc44/
 ```
 
