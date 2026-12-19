@@ -1,6 +1,6 @@
 # M03 — Public
 
-Status: ruled 2026-12-17 · in progress; the rulings still to come are under § Needs from the Product Owner
+Status: ruled 2026-12-17 · criteria 1 to 9, 11 and 12 met, and 10 for 0.1.0, recorded on #129 (2026-12-18). Open: criterion 10's provenance attestation, measured on the first version the workflow stages, the next tag after 0.1.0
 
 When this milestone closes, anyone can run `npm install @dnzn/wc44` and get the library and its widgets, built by CI from a public repository, with npm provenance tying the tarball to the commit it was built from. Before that, the code that ships goes through a self-audit, everything the switch to public would expose is reviewed and ruled, the Reown project is settled (decision 5), and the interface is read once more before it is frozen. It comes before M04 because a page stored on chain links its own source at a commit, and because `wc44.dnzn.dev` can be registered with Reown only once that project exists (ROADMAP § Order).
 
