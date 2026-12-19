@@ -1123,6 +1123,22 @@ test('an older event of one kind is still applied after a newer one of another',
   assert.deepEqual(link.session()!.accounts, [OTHER]);
 });
 
+test('a newer message that changes nothing does not cancel an older one', async () => {
+  const { link, w } = await settled();
+  const seen: unknown[] = []; link.on('accounts', a => seen.push(a)); link.on('chain', c => seen.push(c));
+
+  w.send(event(90, 'accountsChanged', ['eip155:137:' + ADDR]), 1110);
+  w.send(event(91, 'chainChanged', 999), 1110);
+  await quiet();
+  w.send({ id: 80, jsonrpc: '2.0', method: 'wc_sessionUpdate', params: { namespaces: { eip155: { accounts: ['eip155:1:' + OTHER, 'eip155:8453:' + OTHER] } } } }, 1104);
+  await until(() => seen.length);
+  w.send(event(81, 'chainChanged', 8453), 1110);
+  await until(() => seen.length >= 2);
+
+  assert.deepEqual(seen, [[OTHER], 8453]);
+  assert.equal(link.session()!.chain, 8453);
+});
+
 test('a wallet\'s move drops the list it gave before it', async () => {
   const { link, w } = await settled();
   const seen: unknown[] = []; link.on('accounts', a => seen.push(a)); link.on('chain', c => seen.push(c));

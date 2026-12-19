@@ -8,6 +8,10 @@
 - A delete owed while owed deletes are being sent goes in that round, not at the next opening (#147).
 - A browser wallet's `switch()` keeps a move the wallet reports while it is asked where it is, rather than the older answer (#147).
 
+## Unreleased
+
+- A relay message that changes nothing, such as an account on a chain the session is not on, no longer makes an older update or move that the wallet sent first be skipped (#147, #143).
+
 ## 0.1.2 — 2026-12-19
 
 Fixes from the review of 0.1.0, reviewed again by the self-audit of record, [`audits/2026-12-19`](audits/2026-12-19/); accepted findings are in [`SECURITY.md`](SECURITY.md). The four built files together are 13.8 KB gzipped. No change to the interface.
