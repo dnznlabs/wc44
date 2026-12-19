@@ -1489,6 +1489,22 @@ test('an owed delete the relay never answers stands in the way of no later conne
   }
 });
 
+test('an owed delete the relay never takes does not hold back the one after it', async () => {
+  const relay = createMemoryRelay(), [a, b] = ['a', 'b'].map(c => c.repeat(64)) as [string, string];
+  const store = createMemoryStore(JSON.stringify({ rk: null, pending: null, session: null, reqs: {}, byes: [{ topic: a, key: 'c'.repeat(64), expiry: 4_000_000_000 }, { topic: b, key: 'd'.repeat(64), expiry: 4_000_000_000 }] }));
+  const transport = (url: string) => {
+    const sock = relay.transport(url), send = sock.send.bind(sock);
+    sock.send = (d: string) => { const f = JSON.parse(d); if (!(f.method === 'irn_publish' && f.params.topic === a)) send(d); };
+    return sock;
+  };
+  const link = composeWalletLink({ ...OPTS, relayMs: 300 }, { store, transport, clock: createSystemClock(), ...CRYPTO });
+
+  await link.resume();
+
+  await until(() => relay.published.some(p => p.topic === b && p.tag === 1112));
+  await until(() => JSON.parse(store.get()!).byes.map((x: { topic: string }) => x.topic).join() === a);
+});
+
 test('a wallet\'s delete with an id older than every kept one is still applied', async () => {
   const { link, w } = await settled();
   for (let i = 0; i < 50; i++) w.send({ id: 1000 + i, jsonrpc: '2.0', method: 'wc_sessionPing', params: {} }, 1114);

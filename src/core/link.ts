@@ -420,10 +420,11 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   let bidding: Promise<void> | null = null;
   function farewell(): Promise<void> {
     return bidding ||= (async () => {
-      for (const b of [...st.byes]) {
+      /* Each on its own: one the relay never takes does not hold back those after it. */
+      for (const b of [...st.byes]) try {
         if (b.expiry > secs()) await rpc('irn_publish', { topic: b.topic, message: encode(b.key, { id: payloadId(), jsonrpc: '2.0', method: 'wc_sessionDelete', params: { code: 6000, message: 'User disconnected.' } }, random(12)), ttl: 86400, prompt: false, tag: 1112 }, true);
         st.byes = st.byes.filter(x => x !== b); save();
-      }
+      } catch { /* still owed, and sent again at the next opening */ }
     })().finally(() => { bidding = null; });
   }
   /* A session ends at its expiry by a timer, so reading it never changes it. A timer left over from before an extension finds the session not yet due. */
