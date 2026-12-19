@@ -56,6 +56,8 @@ export function createMemoryRelay(): MemoryRelay {
       get readyState() { return state; },
       onopen: null, onmessage: null, onerror: null, onclose: null,
       send(text) {
+        /* What a closed socket is handed goes nowhere, as with a browser's WebSocket. */
+        if (state !== 1) return;
         const p = JSON.parse(text); if (!p.method) return;
         const a = p.params || {}; let result: unknown = true;
         if (p.method === 'irn_publish') publish(me.who, a.topic, a.message, a.tag);

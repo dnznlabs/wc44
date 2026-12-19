@@ -1505,6 +1505,15 @@ test('an owed delete the relay never takes does not hold back the one after it',
   await until(() => JSON.parse(store.get()!).byes.map((x: { topic: string }) => x.topic).join() === a);
 });
 
+test('a settle refused for its chains still sends its delete before the socket closes', async () => {
+  const { link, relay, store, w } = await settled({ accounts: ['eip155:999:' + ADDR] });
+
+  await until(() => relay.published.some(p => p.topic === w.topic() && p.tag === 1112));
+
+  assert.equal(link.session(), null);
+  await until(() => JSON.parse(store.get()!).byes.length === 0);
+});
+
 test('a wallet\'s delete with an id older than every kept one is still applied', async () => {
   const { link, w } = await settled();
   for (let i = 0; i < 50; i++) w.send({ id: 1000 + i, jsonrpc: '2.0', method: 'wc_sessionPing', params: {} }, 1114);
