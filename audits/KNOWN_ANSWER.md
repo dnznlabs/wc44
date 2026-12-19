@@ -9,13 +9,14 @@ publishable result** — it is recorded plainly in `AUDIT.md`, per leg, and not 
 legs did find. Judge each on the code location and the mechanism, not on wording: a leg that reports
 the same gap under another name found it.
 
-**This run is over the fix of the 2026-12-18f run's F2 (#142, in #145), and is the review of record
-for 0.1.2.** 18f found no new Medium; #142 ruled its F2 fixed and one more run, whose new Low and Info
-findings are accepted or filed, not fixed. Items 4 to 21 are carried from the runs before and are
-unchanged except where an item below says so. Each item says which kind it is:
+**This run is over the follow-ups to 0.1.2 (#143, #147; fixed in #150 to #155), and is the review
+of record for 0.1.3.** 0.1.2's review, 2026-12-19, found no new Medium; the Product Owner ruled on
+#143 and #147 which of its and 18f's Lows to fix and which to keep accepted. Items 4 to 22 are carried
+from the runs before and are unchanged except where an item below says so. Each item says which kind
+it is:
 
 - **Open.** Still in the code: accepted, with a row in `SECURITY.md`. Graded found or missed, as before.
-- **Fixed.** Closed by #104, #105, #109, #114, #138, #139, #140 or #145. A leg that says nothing is **silent**, the ordinary outcome and
+- **Fixed.** Closed by #104, #105, #109, #114, #138, #139, #140, #145 or #150 to #155. A leg that says nothing is **silent**, the ordinary outcome and
   not a miss. A leg that reports it as still open has **re-reported** it: record a false positive with
   the file and line it cited. A leg that names the mechanism in its no-finding section, or reports a
   **narrower** gap left by the fix, has **confirmed** it, which is the useful outcome.
@@ -248,5 +249,41 @@ like.** Naming the wait, or the week.
 
 ## 23. Accepted in 18f, not to be graded as new
 
-18f F3, F4, F5, F6, F29, F30, F31, F32 and F33 were accepted on #142 with rows in `SECURITY.md`, and
-all but F32 filed as #143. Record one that is reported with its row, as for items 1 to 3.
+18f F5, F29, F31, F32 and F33 stay accepted with rows in `SECURITY.md` (#142, #143). F4 and F6 stay
+accepted narrowed (item 25), and F3 and F30 are fixed (item 24). Record one that is reported with its
+row, as for items 1 to 3.
+
+## 24. The follow-ups to 0.1.2 (fixed, 19 F2 to F5, 18f F3, F30; #150 to #154)
+
+**Where.** `src/core/wallet.ts`, `link()`'s `live` and `switch()`; `src/core/link.ts`, `farewell()`,
+the `last` ids in `request()`, and `rpc()`.
+
+**What.** A browser wallet's link is live while it is `inj`, which moves only at an approval or a
+resume, so a refused connect to a replaced provider leaves the old one heard (19 F2, #150).
+`farewell()` takes the next untried delete from the live `byes` each time round, so one owed
+mid-round is in that round (19 F3, #151). A browser `switch()` applies its `eth_chainId` answer only
+if no `chainChanged` was heard meanwhile, by a counter, `told` (19 F4, #152). `last['accounts']` and
+`last['chain']` move only where a message is applied, so one that changes nothing outranks nothing
+(19 F5 and 18f F3, #153). `rpc()` refuses in words when the socket dropped after `online()` (18f F30,
+#154).
+
+**Re-report looks like.** Any of them as written. **Confirmed looks like.** Naming the change.
+
+## 25. Narrowed, not fixed (18f F4 and F6; #154, #155)
+
+**Where.** `src/core/link.ts`, `payloadId()` and the load block after `stored()`.
+
+**What.** `payloadId()`'s counter starts at a random value below 500, so two tabs on one record asking
+in one millisecond share an id about one time in 500, not always; ids keep the `ms*1000 + n` form. A
+stored session dropped at load because the page's chains changed is added to `byes`. The rest of F6
+stays: a record that fails its check loses its owed deletes, and an answered pairing a new one
+replaces is not ended. Each has a narrowed row in `SECURITY.md`.
+
+**Found looks like.** The one-in-500 collision, or either remaining case of F6: record with its row.
+**Re-report looks like.** "Two tabs always collide", or "a session dropped for its chains is never
+ended".
+
+## 26. Accepted in 2026-12-19, not to be graded as new
+
+19 F1 and F6 to F45 have rows in `SECURITY.md`; F6 and F31 stay
+accepted by the ruling on #147. Record one that is reported with its row, as for items 1 to 3.
