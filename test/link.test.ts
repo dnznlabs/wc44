@@ -1123,7 +1123,7 @@ test('an older event of one kind is still applied after a newer one of another',
   assert.deepEqual(link.session()!.accounts, [OTHER]);
 });
 
-test('two tabs on one record asking in the same millisecond give their requests different ids', async () => {
+test('two tabs on one record asking in the same millisecond, from different starts, give their requests different ids', async () => {
   const relay = createMemoryRelay(), store = createMemoryStore(), clock = createMemoryClock(1_800_000_000_000);
   const tab = (b: number) => composeWalletLink(OPTS, { store, transport: relay.transport, clock, crypto: CRYPTO.crypto, random: (n: number) => new Uint8Array(n).fill(b) });
   const first = tab(1), { uri, approval } = await first.connect(), w = wallet(relay, uri, () => null); await approval; first.close();
@@ -1157,7 +1157,7 @@ test('a request whose socket drops as the opening ends is refused in words', asy
 
   const asked = link.request({ method: 'personal_sign' });
 
-  await assert.rejects(asked, (e: Error) => !/Cannot read/.test(e.message));
+  await assert.rejects(asked, /the relay is not connected/);
   link.close();
 });
 

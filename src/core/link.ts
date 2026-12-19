@@ -199,7 +199,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   const keys = () => { const k: { [topic: string]: string } = {}; if (st.pending) k[st.pending.topic] = st.pending.key; if (st.session) k[st.session.topic] = st.session.key; return k; };
   const asked = (chain: number) => o.chains.includes(chain);
   /* The counter starts somewhere random below 500, so two tabs on one record asking in one
-     millisecond give different ids, and one answer cannot settle both (2026-12-18f F4), while a
+     millisecond share an id about one time in 500 rather than always (2026-12-18f F4), while a
      tab's own ids still rise through a millisecond's first five hundred. */
   const payloadId = () => clock.now() * 1000 + (seq++ % 1000);
   { const r = random(2); seq = (r[0]! * 256 + r[1]!) % 500; }

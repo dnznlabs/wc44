@@ -8,7 +8,7 @@
 - A delete owed while owed deletes are being sent goes in that round, not at the next opening (#147).
 - A browser wallet's `switch()` keeps a move the wallet reports while it is asked where it is, rather than the older answer (#147).
 - A relay message that changes nothing, such as an account on a chain the session is not on, no longer makes an older update or move that the wallet sent first be skipped (#147, #143).
-- Two tabs on one record asking in the same millisecond give their requests different ids, so one answer cannot settle both; a relay call whose socket dropped just before it is refused in words rather than with a `TypeError` (#143).
+- Two tabs on one record asking in the same millisecond share a request id about one time in 500 rather than always, so one answer settling both is now rare; a relay call whose socket dropped just before it is refused in words rather than with a `TypeError` (#143).
 
 ## 0.1.2 — 2026-12-19
 
