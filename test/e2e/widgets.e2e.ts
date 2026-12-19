@@ -28,7 +28,7 @@ const host = createServer((req, res) => {
   const path = new URL(req.url ?? '/', 'http://localhost').pathname, file = files[path];
   /* A theme is one stylesheet in front of the same page: `/dev` and `/light` change no markup. */
   const theme = THEMES.find(t => path === '/' + t), themed = theme ? PAGE.replace('<body>', '<link rel="stylesheet" href="/themes/' + theme + '.css"><body>') : PAGE;
-  if (file) { res.writeHead(200, { 'content-type': path.endsWith('.css') ? 'text/css' : 'text/javascript' }); res.end(file); } else { res.writeHead(200, { 'content-type': 'text/html' }); res.end(path === '/bare' ? '<!doctype html><title>bare</title><body></body>' : themed); }
+  if (file) { res.writeHead(200, { 'content-type': path.endsWith('.css') ? 'text/css' : 'text/javascript' }); res.end(file); } else { res.writeHead(200, { 'content-type': 'text/html' }); res.end(path === '/bare' ? '<!doctype html><title>bare</title><body></body>' : path === '/two' ? PAGE.replace('<body>', '<body><wc44-connect></wc44-connect>') : themed); }
 });
 await new Promise<void>(r => host.listen(WEB, '127.0.0.1', r));
 
@@ -238,7 +238,31 @@ console.log('ok  a hostile wallet\'s name is text, its link and bad icons are go
   await held.waitForSelector('wc44-connect [part=pair]'); await held.waitForTimeout(500);
   assert.equal(await held.$('wc44-connect [part=link]'), null);
   console.log('ok  with the attribute manual the picker on a phone starts nothing unasked');
+  /* Two pickers for one wallet start one pairing between them, and neither reports a failure. */
+  const two = await phone.newPage(); two.on('pageerror', e => errors.push(e.message));
+  await two.addInitScript(() => { localStorage.clear(); document.addEventListener('wc44-error', () => { document.body.dataset['failed'] = ''; }); });
+  await two.goto(url.replace('/?', '/two?'));
+  await two.waitForFunction(() => document.querySelectorAll('wc44-connect').length === 2 && [...document.querySelectorAll('wc44-connect')].every(e => e.shadowRoot!.querySelector('[part=link]')));
+  await two.waitForTimeout(500);
+  assert.equal(new Set(await two.$$eval('wc44-connect', es => es.map(e => [...e.shadowRoot!.querySelectorAll('[part=link]')].at(-1)!.getAttribute('href')))).size, 1);
+  assert.equal(await two.$('body[data-failed]'), null);
+  console.log('ok  two pickers on a phone start one pairing, and report no failure');
   await phone.close();
+}
+{ /* A wallet that rejects with a value that has no text still gets its wc44-error out past the log. */
+  const odd = await ctx.newPage(); odd.on('pageerror', e => errors.push(e.message));
+  await odd.addInitScript(() => {
+    localStorage.clear();
+    const provider = { on() {}, request: async () => { throw Object.create(null); } };
+    window.addEventListener('eip6963:requestProvider', () => window.dispatchEvent(new CustomEvent('eip6963:announceProvider', { detail: Object.freeze({ info: { uuid: '1', name: 'Odd Extension', icon: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>', rdns: 'example.odd' }, provider }) })));
+    document.addEventListener('wc44-error', () => { document.body.dataset['failed'] = ''; });
+  });
+  await odd.goto(url);
+  await odd.click('wc44-connect [part=wallet]');
+  await odd.waitForSelector('body[data-failed]');
+  assert.match((await text(odd, 'wc44-log [part=log]')) || '', /failed a value with no text/);
+  console.log('ok  a rejection with no text still sends wc44-error, and the log says so');
+  await odd.close();
 }
 assert.deepEqual(errors, []);
 await browser.close(); await relay.close(); host.close(); process.exit(0);

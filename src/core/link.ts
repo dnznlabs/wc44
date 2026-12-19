@@ -473,6 +473,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       } catch (e) {
         /* A pairing that was never offered is withdrawn now, not reported again when it expires. */
         if (st.pending && st.pending.id === id) { st.pending = null; save(); approval = null; }
+        /* Nor is the socket kept open for it, with nothing else needing the relay (2026-12-18e F22). */
+        idle();
         throw e;
       }
       /* Only a proposal the relay took is one a wallet can answer. */

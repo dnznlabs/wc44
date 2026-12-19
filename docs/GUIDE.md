@@ -123,7 +123,7 @@ Each element takes the wallet through its `wallet` property, resumes a stored se
 | `<wc44-account>` | The connected wallet: its name, the account (shortened, beside a button that copies all of it), chain and relay status, "Open the wallet to approve" while a request waits, and Disconnect. Empty while none is connected | `box` `row` `label` `icon` `name` `via` `copy-account` `account` `chain` `status` `wake` `disconnect` |
 | `<wc44-log>` | A log of the wallet's events, newest first. Optional. `log.write(...parts)` adds a line of your own | `box` `log` |
 
-**On a phone or a tablet**, `<wc44-connect>` adds links that open the wallet apps, and with no wallet in the browser it starts the pairing as soon as it is on screen, which opens a connection to the relay with no action by the visitor. The attribute `manual` keeps the button instead.
+**On a phone or a tablet**, `<wc44-connect>` adds links that open the wallet apps, and with no wallet in the browser it starts the pairing as soon as it is on screen, one for the wallet however many pickers show it, which opens a connection to the relay with no action by the visitor. The attribute `manual` keeps the button instead.
 
 The event `wc44-error` bubbles from an element when connecting, copying or disconnecting fails; `event.detail` is the error.
 
