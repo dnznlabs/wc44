@@ -373,7 +373,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       const e = expiry(q.expiry), n = namespaces(q.namespaces), have = n.eip155!.accounts!.map(a => caip(a)![0]), chain = o.chains.find(c => have.includes(c));
       /* A session with nobody in it, on none of the page's chains, or with no end, is refused whole. */
       const late = !st.pending || st.pending.expiry < secs();
-      if (late || !chain || !e || e <= secs()) { bye(s); st.session = st.pending = null; early.length = 0; save(); settle(null, new Error(late ? 'the pairing expired' : 'the wallet approved no account on this page\'s chains')); return idle(); }
+      /* The socket is let go only once the delete has had its chance (2026-12-18f F2). */
+      if (late || !chain || !e || e <= secs()) { const told = bye(s); st.session = st.pending = null; early.length = 0; save(); settle(null, new Error(late ? 'the pairing expired' : 'the wallet approved no account on this page\'s chains')); return void told.then(idle); }
       Object.assign(s, { settled: true, expiry: Math.min(e, secs() + WEEK), namespaces: n, peer: metadata(q.controller && q.controller.metadata), chain });
       /* The page is told before the answer goes out, so a relay that fails it cannot leave the approval waiting. */
       /* A store that refuses the record does not stop the wallet being answered. */
@@ -412,7 +413,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   /* A delete is kept, with its key, until the relay takes it, and sent again at each opening: one
      made offline still reaches the wallet once the relay is back (#113). The newest eight. */
   function bye(s: Record_): Promise<void> {
-    st.byes.push({ topic: s.topic, key: s.key, expiry: s.expiry || secs() + 300 }); if (st.byes.length > 8) st.byes.shift(); save();
+    /* A session refused before it settled has no expiry here; the wallet's may run the protocol's week. */
+    st.byes.push({ topic: s.topic, key: s.key, expiry: s.expiry || secs() + WEEK }); if (st.byes.length > 8) st.byes.shift(); save();
     return online().then(farewell).catch(() => {});
   }
   /* One round at a time, so an opening and the disconnect that caused it send each delete once. A
