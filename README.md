@@ -77,7 +77,7 @@ npm install @dnzn/wc44
 </script>
 ```
 
-The bare specifiers need a bundler, or an import map naming `lib/wc44.js` and `lib/widgets.js`. Without the widgets, `wallet.connect()` returns the pairing link for your own interface, and `@dnzn/wc44/qr` draws it as a QR code; the [documentation](demo/docs.html) covers the API, the events and the widgets' styling.
+The bare specifiers need a bundler, or an import map naming `lib/wc44.js` and `lib/widgets.js`. Without the widgets, `wallet.connect()` returns the pairing link for your own interface, and `@dnzn/wc44/qr` draws it as a QR code; the [guide](docs/GUIDE.md) covers the API, the events, the widgets and their styling.
 
 **A project ID.** A phone wallet needs a Reown project ID: create a project at [dashboard.reown.com](https://dashboard.reown.com) and list your domains on its allowlist. The ID is public; the allowlist is what keeps other sites from using it, so leave `localhost` off. A wallet in the browser needs no ID.
 
@@ -87,7 +87,7 @@ The bare specifiers need a bundler, or an import map naming `lib/wc44.js` and `l
 
 | DOCUMENT | DESCRIPTION |
 |----------|-------------|
-| [API and widgets](demo/docs.html) | The library, its events, and the widgets' attributes, parts and properties; served by `make serve` at `/docs` |
+| [Guide](docs/GUIDE.md) | Using wc44: the library, its events, the widgets, and styling them with themes and parts |
 | [Changelog](CHANGELOG.md) | What changed in each version |
 | [Development](docs/DEVELOPMENT.md) | Local setup, testing on a phone, the make targets, releasing |
 | [Roadmap](docs/ROADMAP.md) | Milestones, decisions and status |
