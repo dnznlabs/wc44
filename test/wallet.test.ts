@@ -387,6 +387,25 @@ test('switch asks a browser wallet for one of the page\'s chains and follows it 
   assert.deepEqual(seen, [8453]);
 });
 
+test('a move the wallet reports while switch asks where it is outranks the answer', async () => {
+  const handlers: { [event: string]: (v: unknown) => void } = {};
+  let at = '0xaa36a7', switched = false;
+  const p: Provider = {
+    request: async ({ method, params }) => {
+      if (method === 'wallet_switchEthereumChain') { at = (params as [{ chainId: string }])[0].chainId; switched = true; return null; }
+      if (method === 'eth_chainId' && switched) { const was = at; handlers['chainChanged']!('0xaa36a7'); return was; }
+      return method === 'eth_chainId' ? at : [ADDR];
+    },
+    on(event, f) { handlers[event] = f; },
+  };
+  const wallet = two([ext(p)]);
+  await (await wallet.connect('example.fake')).approval;
+
+  await wallet.switch(8453);
+
+  assert.equal(wallet.session()!.chain, 11155111);
+});
+
 test('switch refuses a chain the page did not ask for without asking the wallet, and passes a refusal on', async () => {
   const { p, switches } = roaming(11155111, false);
   const wallet = two([ext(p)]);
