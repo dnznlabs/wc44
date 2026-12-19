@@ -1455,6 +1455,30 @@ test('a disconnect made while the relay is unreachable reaches the wallet once i
   await until(() => JSON.parse(store.get()!).byes.length === 0);
 });
 
+test('an owed delete the relay never answers stands in the way of no later connect', async () => {
+  const relay = createMemoryRelay(), store = createMemoryStore();
+  let down = false, owed = '';
+  const transport = (url: string) => {
+    if (down) throw new Error('down');
+    const sock = relay.transport(url), send = sock.send.bind(sock);
+    sock.send = (d: string) => { const f = JSON.parse(d); if (!(f.method === 'irn_publish' && f.params.topic === owed)) send(d); };
+    return sock;
+  };
+  const ports = { store, clock: createSystemClock(), ...CRYPTO, transport };
+  const link = composeWalletLink({ ...OPTS, relayMs: 300 }, ports);
+  const { uri, approval } = await link.connect(); const w = wallet(relay, uri, () => null); await approval;
+  owed = w.topic(); down = true; relay.drop(); await quiet();
+  await link.disconnect(); link.close(); down = false;
+
+  for (let i = 0; i < 3; i++) {
+    const next = composeWalletLink({ ...OPTS, relayMs: 300 }, ports);
+    assert.match((await next.connect()).uri, /^wc:/);
+    await new Promise(r => setTimeout(r, 400));
+    assert.equal(JSON.parse(store.get()!).byes.length, 1);
+    next.close();
+  }
+});
+
 test('a wallet\'s delete with an id older than every kept one is still applied', async () => {
   const { link, w } = await settled();
   for (let i = 0; i < 50; i++) w.send({ id: 1000 + i, jsonrpc: '2.0', method: 'wc_sessionPing', params: {} }, 1114);

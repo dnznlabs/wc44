@@ -208,12 +208,13 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   /* Said once, in plain words, wherever the relay is about to be used: a pairing, a resumed session. */
   const able = async () => { if (!await crypto.available()) throw new Error('this browser cannot reach a wallet by relay'); };
 
-  function rpc(method: string, params: unknown): Promise<unknown> {
+  function rpc(method: string, params: unknown, keep?: boolean): Promise<unknown> {
     return new Promise((resolve, reject) => {
       /* Within 2^53, so the counter is not lost to rounding and two calls in one millisecond differ. */
       const id = String(clock.now() * 1000 + (rid++ % 1000)), sock = ws!; calls.set(id, { resolve, reject }); sock.send(JSON.stringify({ id, jsonrpc: '2.0', method, params }));
-      /* A relay that takes a call and never answers it is hung up on, so the next call opens afresh. */
-      clock.after(wait, () => { if (calls.delete(id)) { reject(new Error('the relay did not answer')); sock.close(); } });
+      /* A relay that takes a call and never answers it is hung up on, so the next call opens afresh;
+         with `keep`, a call nothing else waits on, the socket stays for those that do. */
+      clock.after(wait, () => { if (calls.delete(id)) { reject(new Error('the relay did not answer')); if (!keep) sock.close(); } });
     });
   }
   /* One loop reopens the socket while there is a session or somebody waits on the wallet, slower
@@ -265,7 +266,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
         held = got && Array.isArray(got.messages) ? got.messages : [];
       }
       emit('status', 'online');
-      await farewell().catch(() => {});
+      /* Owed deletes go out beside whatever opened the relay, never in its way. */
+      farewell().catch(() => {});
     })().finally(() => { opening = null; });
     /* A socket that never opened is tried again too, while somebody needs it. */
     opening.catch(() => again());
@@ -413,11 +415,16 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     st.byes.push({ topic: s.topic, key: s.key, expiry: s.expiry || secs() + 300 }); if (st.byes.length > 8) st.byes.shift(); save();
     return online().then(farewell).catch(() => {});
   }
-  async function farewell(): Promise<void> {
-    for (const b of [...st.byes]) {
-      if (b.expiry > secs()) await rpc('irn_publish', { topic: b.topic, message: encode(b.key, { id: payloadId(), jsonrpc: '2.0', method: 'wc_sessionDelete', params: { code: 6000, message: 'User disconnected.' } }, random(12)), ttl: 86400, prompt: false, tag: 1112 });
-      st.byes = st.byes.filter(x => x !== b); save();
-    }
+  /* One round at a time, so an opening and the disconnect that caused it send each delete once. A
+     relay that never takes one leaves it owed, and the socket open for everything else (#138). */
+  let bidding: Promise<void> | null = null;
+  function farewell(): Promise<void> {
+    return bidding ||= (async () => {
+      for (const b of [...st.byes]) {
+        if (b.expiry > secs()) await rpc('irn_publish', { topic: b.topic, message: encode(b.key, { id: payloadId(), jsonrpc: '2.0', method: 'wc_sessionDelete', params: { code: 6000, message: 'User disconnected.' } }, random(12)), ttl: 86400, prompt: false, tag: 1112 }, true);
+        st.byes = st.byes.filter(x => x !== b); save();
+      }
+    })().finally(() => { bidding = null; });
   }
   /* A session ends at its expiry by a timer, so reading it never changes it. A timer left over from before an extension finds the session not yet due. */
   const over = (s: Record_) => s.expiry! <= secs();
@@ -460,7 +467,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       if (lapsed) settle(null, new Error('the pairing expired'));
       if (st.session || st.pending) await online();
       /* A delete still owed opens the relay for itself, once, and does not hold the page up. */
-      else if (st.byes.length) online().catch(() => {}).then(idle); else idle();
+      else if (st.byes.length) online().then(farewell).catch(() => {}).then(idle); else idle();
       return view();
     },
     async connect() {
