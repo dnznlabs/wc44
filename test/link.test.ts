@@ -905,6 +905,18 @@ test('a stored session is shown only through the checks the wire has, and on one
   assert.equal(hostile.wake(), null);
 });
 
+test('a stored session dropped because the page\'s chains changed is ended with the wallet', async () => {
+  const { link, ports, relay, w } = await settled();
+  link.close();
+  const later = composeWalletLink({ ...OPTS, chains: [10] }, ports);
+
+  await later.resume();
+
+  assert.equal(later.session(), null);
+  await until(() => relay.published.some(p => p.topic === w.topic() && p.tag === 1112));
+  later.close();
+});
+
 test('a pairing that expired while the page was away cannot be settled after it', async () => {
   const first = await settled({ hold: true }, createMemoryClock(AT));
   await quiet();

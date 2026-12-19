@@ -184,7 +184,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   const st: State = (() => { try { return stored(store.get()); } catch { return null; } })() || { rk: null, pending: null, session: null, reqs: {}, byes: [] };
   /* Nor does a stored pairing outlive its five minutes from now. */
   if (st.pending) st.pending.expiry = Math.min(st.pending.expiry, Math.floor(clock.now() / 1000) + 300);
-  { const s = st.session; if (s && s.settled && !(o.chains.includes(s.chain!) && s.namespaces!.eip155!.accounts!.some(a => caip(a)![0] === s.chain))) st.session = null;
+  /* One dropped because the page's chains changed is still ended with the wallet, at the next opening (2026-12-18f F6). */
+  { const s = st.session; if (s && s.settled && !(o.chains.includes(s.chain!) && s.namespaces!.eip155!.accounts!.some(a => caip(a)![0] === s.chain))) { st.session = null; st.byes = [...st.byes, { topic: s.topic, key: s.key, expiry: s.expiry! }].slice(-8); }
     /* No session outlives the protocol's week from now, whoever wrote it. */
     else if (s && s.settled) s.expiry = Math.min(s.expiry!, Math.floor(clock.now() / 1000) + WEEK); }
   /* A closed client writes nothing: a newer one may own the record now. */
