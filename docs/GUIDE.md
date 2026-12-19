@@ -17,6 +17,8 @@ npm install @dnzn/wc44
 
 The modules are plain ES modules. With no bundler, an import map names `@dnzn/wc44` and `@dnzn/wc44/widgets`; `widgets.js` loads `./qr.js` from beside itself.
 
+**Vendored.** A dapp stored on chain copies the files it uses from the package's `lib/` into its own source and imports them by relative path, `./wc44/wc44.js`; they need no build step. The README's [Usage](../README.md#vendored-for-an-on-chain-dapp) has the commands.
+
 **A project ID.** A phone wallet is reached over the WalletConnect relay, which needs a Reown project ID: create one at [dashboard.reown.com](https://dashboard.reown.com) and list your domains on its allowlist. The ID is public; the allowlist is what keeps other sites from using it, so leave `localhost` off. A wallet in the browser needs none.
 
 **Browsers.** The relay needs Ed25519 and X25519 in WebCrypto: Safari 17, Chrome 137, Firefox 130 or later, and only on https or `localhost`. Below that, `capabilities()` gives `{ relay: false }`, `connect()` with no id is refused, and a wallet in the browser still works.
