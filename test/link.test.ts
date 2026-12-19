@@ -1123,6 +1123,44 @@ test('an older event of one kind is still applied after a newer one of another',
   assert.deepEqual(link.session()!.accounts, [OTHER]);
 });
 
+test('two tabs on one record asking in the same millisecond, from different starts, give their requests different ids', async () => {
+  const relay = createMemoryRelay(), store = createMemoryStore(), clock = createMemoryClock(1_800_000_000_000);
+  const tab = (b: number) => composeWalletLink(OPTS, { store, transport: relay.transport, clock, crypto: CRYPTO.crypto, random: (n: number) => new Uint8Array(n).fill(b) });
+  const first = tab(1), { uri, approval } = await first.connect(), w = wallet(relay, uri, () => null); await approval; first.close();
+  const one = tab(1), two = tab(7); await one.resume(); await two.resume();
+
+  one.request({ method: 'personal_sign' }).catch(() => {}); two.request({ method: 'personal_sign' }).catch(() => {});
+  await until(() => w.ids.length === 2);
+
+  assert.notEqual(w.ids[0], w.ids[1]);
+  one.close(); two.close();
+});
+
+test('a request whose socket drops as the opening ends is refused in words', async () => {
+  const relay = createMemoryRelay(), store = createMemoryStore();
+  const first = composeWalletLink(OPTS, { store, transport: relay.transport, clock: createSystemClock(), ...CRYPTO });
+  const { uri, approval } = await first.connect(), w = wallet(relay, uri, () => null); await approval; first.close();
+  w.send({ id: 5, jsonrpc: '2.0', method: 'wc_sessionPing', params: {} }, 1114);
+  const ping = relay.published.at(-1)!;
+  /* The relay hands the ping over in the fetch, and the socket drops as its answer goes out. */
+  const transport = (url: string) => {
+    const sock = relay.transport(url), send = sock.send.bind(sock), close = sock.close.bind(sock);
+    sock.close = () => { close(); if (sock.onclose) sock.onclose({ reason: '' }); };
+    sock.send = (d: string) => {
+      const f = JSON.parse(d);
+      if (f.method === 'irn_batchFetchMessages') return void queueMicrotask(() => sock.onmessage!({ data: JSON.stringify({ id: f.id, jsonrpc: '2.0', result: { messages: [{ topic: ping.topic, message: ping.message }] } }) }));
+      send(d); if (f.method === 'irn_publish' && f.params.tag === 1115) sock.close();
+    };
+    return sock;
+  };
+  const link = composeWalletLink(OPTS, { store, transport, clock: createSystemClock(), ...CRYPTO });
+
+  const asked = link.request({ method: 'personal_sign' });
+
+  await assert.rejects(asked, /the relay is not connected/);
+  link.close();
+});
+
 test('a newer message that changes nothing does not cancel an older one', async () => {
   const { link, w } = await settled();
   const seen: unknown[] = []; link.on('accounts', a => seen.push(a)); link.on('chain', c => seen.push(c));
