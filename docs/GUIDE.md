@@ -62,7 +62,7 @@ await wallet.disconnect();
 | `session()` | The current session, or `null` |
 | `request({ method, params, chain? })` | A JSON-RPC request to the wallet. `chain` names one of your `chains` |
 | `switch(chain)` | Moves to another of your `chains`; the `chain` event says when it has |
-| `disconnect()` | Ends the session, and withdraws a pairing still on offer |
+| `disconnect()` | Ends the session, and withdraws a pairing still on offer. Made offline, the wallet is told when the relay is next reached, after a reload too |
 | `capabilities()` | `{ relay }`: false where only a browser wallet can be used |
 | `via()` | `'relay'`, a browser wallet's id, or `null` |
 | `pairing()` | The link of a pairing still waiting for its wallet, or `null`. It survives a reload, so a page shows the same code again |
