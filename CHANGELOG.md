@@ -2,7 +2,9 @@
 
 `@dnzn/wc44` on npm. In `0.x` a breaking change is a minor version; `test/fixtures/api.txt` is the interface each entry is held to.
 
-## Unreleased
+## 0.1.2 — 2026-12-19
+
+Fixes from the review of 0.1.0, reviewed again by the self-audit of record, [`audits/2026-12-19`](audits/2026-12-19/); accepted findings are in [`SECURITY.md`](SECURITY.md). The four built files together are 13.8 KB gzipped. No change to the interface.
 
 - A `disconnect()` made while the relay is unreachable reaches the wallet once it is back, after a reload too, until the session would have ended anyway (#113); so does the delete for a settle the page refuses (#142).
 - A wallet's delete is applied whatever its id; one older than the fifty kept ids was answered and dropped (#117).
