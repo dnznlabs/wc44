@@ -198,7 +198,11 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
 
   const keys = () => { const k: { [topic: string]: string } = {}; if (st.pending) k[st.pending.topic] = st.pending.key; if (st.session) k[st.session.topic] = st.session.key; return k; };
   const asked = (chain: number) => o.chains.includes(chain);
+  /* The counter starts somewhere random below 500, so two tabs on one record asking in one
+     millisecond give different ids, and one answer cannot settle both (2026-12-18f F4), while a
+     tab's own ids still rise through a millisecond's first five hundred. */
   const payloadId = () => clock.now() * 1000 + (seq++ % 1000);
+  { const r = random(2); seq = (r[0]! * 256 + r[1]!) % 500; }
   const secs = () => Math.floor(clock.now() / 1000);
   const pairing = () => { const p = st.pending; return p && p.sent && !p.session && p.expiry > secs() ? 'wc:' + p.topic + '@2?expiryTimestamp=' + p.expiry + '&relay-protocol=irn&symKey=' + p.key : null; };
   /* A request's id starts with the time it was made, and the wallet is given 300 s for it. */
@@ -211,7 +215,9 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   function rpc(method: string, params: unknown, keep?: boolean): Promise<unknown> {
     return new Promise((resolve, reject) => {
       /* Within 2^53, so the counter is not lost to rounding and two calls in one millisecond differ. */
-      const id = String(clock.now() * 1000 + (rid++ % 1000)), sock = ws!; calls.set(id, { resolve, reject }); sock.send(JSON.stringify({ id, jsonrpc: '2.0', method, params }));
+      /* The socket can drop between `online()` and here (2026-12-18f F30). */
+      const id = String(clock.now() * 1000 + (rid++ % 1000)), sock = ws; if (!sock) return reject(new Error('the relay is not connected'));
+      calls.set(id, { resolve, reject }); sock.send(JSON.stringify({ id, jsonrpc: '2.0', method, params }));
       /* A relay that takes a call and never answers it is hung up on, so the next call opens afresh;
          with `keep`, a call nothing else waits on, the socket stays for those that do. */
       clock.after(wait, () => { if (calls.delete(id)) { reject(new Error('the relay did not answer')); if (!keep) sock.close(); } });
