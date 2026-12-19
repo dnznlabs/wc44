@@ -1,0 +1,15 @@
+# Changelog
+
+`@dnzn/wc44` on npm. In `0.x` a breaking change is a minor version; `test/fixtures/api.txt` is the interface each entry is held to.
+
+## 0.1.0 — 2026-12-18
+
+The first version.
+
+- `createWallet()`: one interface over the wallets in the browser (EIP-6963) and a phone wallet over the WalletConnect v2 relay, by QR code from a desktop or a link on the phone itself. `createWalletLink()` is the relay client alone. Sessions survive a reload through `createLocalStore()`.
+- `@dnzn/wc44/qr`: the QR code for a pairing link, as SVG.
+- `@dnzn/wc44/widgets`: the custom elements `<wc44-connect>`, `<wc44-account>` and `<wc44-log>`, themed through `--wc44-*` properties and `::part()`, with the themes `dev.css` and `light.css`.
+- No runtime dependencies. The four built files together are 13.5 KB gzipped, one contract's code.
+- The relay path needs Ed25519 and X25519 in WebCrypto: Safari 17, Chrome 137, Firefox 130, on https or `localhost`.
+- Reviewed by the self-audit of record, [`audits/2026-12-18e`](audits/2026-12-18e/); accepted findings are in [`SECURITY.md`](SECURITY.md).
+- Published by hand, without provenance; later versions are staged from a tag with provenance.
