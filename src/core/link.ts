@@ -422,8 +422,11 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   let bidding: Promise<void> | null = null;
   function farewell(): Promise<void> {
     return bidding ||= (async () => {
-      /* Each on its own: one the relay never takes does not hold back those after it. */
-      for (const b of [...st.byes]) try {
+      /* Each on its own: one the relay never takes does not hold back those after it, and one owed
+         while the round is under way is in it (2026-12-19 F3). */
+      const tried = new Set<Bye>();
+      for (let b: Bye | undefined; (b = st.byes.find(x => !tried.has(x)));) try {
+        tried.add(b);
         if (b.expiry > secs()) await rpc('irn_publish', { topic: b.topic, message: encode(b.key, { id: payloadId(), jsonrpc: '2.0', method: 'wc_sessionDelete', params: { code: 6000, message: 'User disconnected.' } }, random(12)), ttl: 86400, prompt: false, tag: 1112 }, true);
         st.byes = st.byes.filter(x => x !== b); save();
       } catch { /* still owed, and sent again at the next opening */ }

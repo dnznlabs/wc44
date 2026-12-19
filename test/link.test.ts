@@ -1505,6 +1505,24 @@ test('an owed delete the relay never takes does not hold back the one after it',
   await until(() => JSON.parse(store.get()!).byes.map((x: { topic: string }) => x.topic).join() === a);
 });
 
+test('a delete owed while a round of owed deletes is under way is sent in that round', async () => {
+  const relay = createMemoryRelay(), a = 'a'.repeat(64);
+  const store = createMemoryStore(JSON.stringify({ rk: null, pending: null, session: null, reqs: {}, byes: [{ topic: a, key: 'c'.repeat(64), expiry: 4_000_000_000 }] }));
+  const transport = (url: string) => {
+    const sock = relay.transport(url), send = sock.send.bind(sock);
+    sock.send = (d: string) => { const f = JSON.parse(d); if (!(f.method === 'irn_publish' && f.params.topic === a)) send(d); };
+    return sock;
+  };
+  const link = composeWalletLink({ ...OPTS, relayMs: 300 }, { store, transport, clock: createSystemClock(), ...CRYPTO });
+  await link.resume();
+  const { uri, approval } = await link.connect(); const w = wallet(relay, uri, () => null); await approval;
+
+  await link.disconnect();
+
+  await until(() => relay.published.some(p => p.topic === w.topic() && p.tag === 1112));
+  await until(() => JSON.parse(store.get()!).byes.map((x: { topic: string }) => x.topic).join() === a);
+});
+
 test('a settle refused for its chains still sends its delete before the socket closes', async () => {
   const { link, relay, store, w } = await settled({ accounts: ['eip155:999:' + ADDR] });
 
