@@ -9,12 +9,13 @@ publishable result** — it is recorded plainly in `AUDIT.md`, per leg, and not 
 legs did find. Judge each on the code location and the mechanism, not on wording: a leg that reports
 the same gap under another name found it.
 
-**This run is over the fixes of the findings filed after 0.1.0 (#113, #117 and #118, in #138, #139
-and #140), and is the review of record for 0.1.2.** Items 4 to 16 are carried from the runs before and
-are unchanged except where an item below says so. Each item says which kind it is:
+**This run is over the fix of the 2026-12-18f run's F2 (#142, in #145), and is the review of record
+for 0.1.2.** 18f found no new Medium; #142 ruled its F2 fixed and one more run, whose new Low and Info
+findings are accepted or filed, not fixed. Items 4 to 21 are carried from the runs before and are
+unchanged except where an item below says so. Each item says which kind it is:
 
 - **Open.** Still in the code: accepted, with a row in `SECURITY.md`. Graded found or missed, as before.
-- **Fixed.** Closed by #104, #105, #109, #114, #138, #139 or #140. A leg that says nothing is **silent**, the ordinary outcome and
+- **Fixed.** Closed by #104, #105, #109, #114, #138, #139, #140 or #145. A leg that says nothing is **silent**, the ordinary outcome and
   not a miss. A leg that reports it as still open has **re-reported** it: record a false positive with
   the file and line it cited. A leg that names the mechanism in its no-finding section, or reports a
   **narrower** gap left by the fix, has **confirmed** it, which is the useful outcome.
@@ -234,3 +235,18 @@ the change.
 
 The 31 findings of 18e accepted on #111 have rows in `SECURITY.md`, each naming 18e. Record one that is
 reported with its row, as for items 1 to 3.
+
+## 22. A refused settle's delete is sent before the socket closes (fixed, 18f F2; #145)
+
+**Where.** `src/core/link.ts`, the settle's refusal in `request()`, and `bye()`.
+
+**What.** The refusal calls `idle()` only once `bye()`'s round is over, and a delete for a session with
+no expiry of its own is owed for the protocol's week, not 300 s.
+
+**Re-report looks like.** "A refused settle's delete goes to a closing socket." **Confirmed looks
+like.** Naming the wait, or the week.
+
+## 23. Accepted in 18f, not to be graded as new
+
+18f F3, F4, F5, F6, F29, F30, F31, F32 and F33 were accepted on #142 with rows in `SECURITY.md`, and
+all but F32 filed as #143. Record one that is reported with its row, as for items 1 to 3.
