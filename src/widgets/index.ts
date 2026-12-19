@@ -18,7 +18,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, part: string, text?: 
 }
 
 /** @internal */
-interface Hub { status: string; relay: boolean | null; subs: Set<() => void>; fails: Set<(e: unknown) => void> }
+interface Hub { status: string; relay: boolean | null; subs: Set<() => void>; fails: Set<(e: unknown) => void>; tried?: boolean }
 /* One set of listeners for each wallet, however many elements show it, because `Wallet.on` cannot
    stop listening. The hub also resumes the wallet's session, when the first element is given it and
    each time the page comes back to the front, which on a phone is the way back from the wallet. */
@@ -74,8 +74,9 @@ abstract class Base extends HTMLElement {
   };
   /* Told to the page as an event, and to this wallet's logs and no other wallet's. */
   /** @internal */ protected fail = (e: unknown): void => {
-    if (this.#wallet) hub(this.#wallet).fails.forEach(f => f(e));
+    /* The page first: a log that cannot write the value does not stop the event (2026-12-18e F24). */
     this.dispatchEvent(new CustomEvent('wc44-error', { detail: e, bubbles: true, composed: true }));
+    if (this.#wallet) hub(this.#wallet).fails.forEach(f => f(e));
   };
   /** @internal */ protected attach(_w: Wallet): void {}
   /** @internal */ protected abstract state(w: Wallet, h: Hub): unknown;
@@ -84,6 +85,8 @@ abstract class Base extends HTMLElement {
 
 /* A phone or a tablet: there a wallet is an app on the same device, which a link can open. */
 const phone = () => matchMedia('(hover:none) and (pointer:coarse)').matches;
+/* A rejection may be a value with no text, `Object.create(null)`, which `String()` throws on. */
+const text = (v: unknown) => { try { return String(v); } catch { return 'a value with no text'; } };
 const COPY = '<svg viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3v-.5h-8v8H3"/></svg>';
 
 /** The picker: wallets in this browser, and a phone wallet by QR code, with links to wallet apps
@@ -92,23 +95,24 @@ const COPY = '<svg viewBox="0 0 16 16" width="1em" height="1em" fill="none" stro
     that was not asked for. */
 class Wc44Connect extends Base {
   #seen = false;
-  #tried = false;
   #io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { this.#seen = true; if (this.wallet) this.#auto(this.wallet); } });
   override connectedCallback(): void { super.connectedCallback(); this.#io.observe(this); }
   disconnectedCallback(): void { this.#io.disconnect(); }
   /* The pairing shown is the wallet's own record of one, so a reload shows the same code again. */
   /** @internal */ protected state(w: Wallet, h: Hub): unknown {
     /* A page that has had a session pairs again only when asked: the visitor ended the last one. */
-    if (w.session()) this.#tried = true;
+    if (w.session()) h.tried = true;
     return [!w.session(), w.wallets(), h.relay, w.pairing()];
   }
   /* On a phone with no wallet in the browser there is one way to connect, so the pairing starts
      when the picker is first on screen, once: if it fails, the button is there to try again. It
      waits for the resume, because starting a pairing ends a stored session, and leaves alone a
-     pairing already offered, which a wallet may be answering at this moment. */
+     pairing already offered, which a wallet may be answering at this moment. Once for each wallet,
+     not each picker: two would each start one, and one would fail (2026-12-18e F23). */
   #auto(w: Wallet): void {
-    if (this.#tried || !this.#seen || !phone() || this.hasAttribute('manual')) return;
-    this.#tried = true;
+    const h = hub(w);
+    if (h.tried || !this.#seen || !phone() || this.hasAttribute('manual')) return;
+    h.tried = true;
     Promise.all([w.resume(), w.capabilities()]).then(([s, c]) => { if (!s && c.relay && !w.pairing() && !w.wallets().length && this.wallet === w) this.#pair(w); }, () => {});
   }
   /** @internal */ protected draw(w: Wallet, h: Hub): Node[] {
@@ -129,7 +133,8 @@ class Wc44Connect extends Base {
   }
   #pair(w: Wallet, asked?: boolean): void {
     w.connect().then(({ approval }) => {
-      this.paint();
+      /* Every picker for this wallet shows the pairing, not only the one that started it. */
+      hub(w).subs.forEach(f => f());
       /* The button that had the focus is gone; the next control that helps takes it. */
       const copy = asked && this.root.querySelector<HTMLElement>('[part=copy]'); if (copy) copy.focus({ preventScroll: true });
       /* A pairing that ends because a browser wallet was connected instead is not a failure. */
@@ -191,7 +196,7 @@ class Wc44Log extends Base {
     on('disconnect', () => this.write('disconnected'));
     on('error', e => this.write('error', e.message));
     on('result', r => this.write('late answer', r.method, r.error ? 'refused: ' + r.error.message : JSON.stringify(r.result)));
-    hub(w).fails.add(e => { if (this.wallet === w) this.write('failed', e instanceof Error ? e.message : e); });
+    hub(w).fails.add(e => { if (this.wallet === w) this.write('failed', e instanceof Error ? e.message : text(e)); });
   }
   /** @internal */ protected state(): unknown { return this.#written; }
   /** @internal */ protected draw(): Node[] { return this.#lines.length ? [el('pre', 'log', this.#lines.join('\n'))] : []; }

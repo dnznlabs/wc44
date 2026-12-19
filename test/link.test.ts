@@ -1216,6 +1216,16 @@ test('disconnecting with only a pairing on offer closes the socket', async () =>
   assert.deepEqual(t.socks.map(x => x.readyState), [3]);
 });
 
+test('a proposal the relay refuses closes the socket it opened', async () => {
+  const relay = createMemoryRelay(), t = watched(relay, f => f.params?.tag === 1100);
+  const link = composeWalletLink(OPTS, { store: createMemoryStore(), transport: t.transport, clock: createMemoryClock(AT), ...CRYPTO });
+
+  await assert.rejects(link.connect(), /no/);
+
+  await until(() => t.socks.every(x => x.readyState === 3));
+  assert.equal(link.pairing(), null);
+});
+
 test('a live session with nothing waiting is reconnected after a drop', async () => {
   const relay = createMemoryRelay(), t = watched(relay), clock = createMemoryClock(AT);
   const link = composeWalletLink(OPTS, { store: createMemoryStore(), transport: t.transport, clock, ...CRYPTO });
