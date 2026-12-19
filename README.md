@@ -27,13 +27,50 @@ The difference is scope, not compression. The official client is both sides of t
 
 | STATUS | VERSION | AUDIT |
 |:---|:---|:---|
-| `pre-mvp` | `0.0.0` | no external audit |
+| `pre-mvp` | `0.1.0` | no external audit; a self-audit of record in [`audits/`](audits/) |
 
-Not published. The library is written in strict TypeScript behind ports; its interface is not settled and will change. It will be served at `wc44.dnzn.dev`.
+On npm as [`@dnzn/wc44`](https://www.npmjs.com/package/@dnzn/wc44). The interface is not settled: in `0.x` a breaking change is a minor version, listed in [`CHANGELOG.md`](CHANGELOG.md). It will be served at `wc44.dnzn.dev`.
 
 Tried 2026-12-15 on an iPhone and the Android emulator ([#18](https://github.com/dnznlabs/wc44/issues/18)): MetaMask and Rainbow connect by QR code and by link, Trust and Tangem by QR code. Trust's https link opens its website instead of the app ([#20](https://github.com/dnznlabs/wc44/issues/20)), so Trust is linked by its app scheme, and the link back to a wallet for an approval uses the wallet's app scheme before its https link; both were tapped on a phone, not run as full rows. Coinbase Wallet takes a pairing by neither its camera nor its link, so the library offers no link for it.
 
 **Alpha software is alpha, act accordingly.**
+
+## Usage
+
+```bash
+npm install @dnzn/wc44
+```
+
+A page with the widgets: a wallet picker with the QR code, the connected account, and a log of what happened. The bare specifiers need a bundler, or an import map naming `lib/wc44.js` and `lib/widgets.js`; the theme is also exported as `@dnzn/wc44/themes/dev.css`.
+
+```html
+<link rel="stylesheet" href="node_modules/@dnzn/wc44/lib/themes/dev.css">
+<wc44-connect></wc44-connect>
+<wc44-account></wc44-account>
+<wc44-log></wc44-log>
+
+<script type="module">
+  import { createWallet, createLocalStore } from '@dnzn/wc44';
+  import '@dnzn/wc44/widgets';
+
+  const wallet = createWallet({
+    projectId: '<your Reown project ID>',
+    chains: [1], // the first is the default
+    metadata: { name: 'My dapp', url: location.origin },
+    store: createLocalStore('my-dapp'), // the session survives a reload
+  });
+  for (const e of document.querySelectorAll('wc44-connect,wc44-account,wc44-log')) e.wallet = wallet;
+
+  // Signing and sending are the page's own code:
+  // await wallet.request({ method: 'personal_sign', params: [message, account] });
+</script>
+```
+
+The library alone, with an interface of your own, the events, the widgets' parts and properties, and what a wallet's answers are trusted for: [the documentation](demo/docs.html), served by `make serve` at `/docs`.
+
+**Bring your own project ID.** A phone wallet is reached through the WalletConnect relay, which needs a Reown project ID: create a project at [dashboard.reown.com](https://dashboard.reown.com) and list your page's domain on its allowlist. The ID is public, sent by every page that uses it; the allowlist is what keeps other sites from using yours, so it names your domains and not `localhost`. A wallet in the browser needs no ID.
+
+**The browser floor.** Reaching a wallet by relay needs Ed25519 and X25519 in WebCrypto: Safari 17, Chrome 137, Firefox 130, or later, on https or `localhost`. Below that, `wallet.capabilities()` gives `{ relay: false }` before anything is offered, a relay connect is refused, and a wallet in the browser still works.
 
 ## What is here
 
@@ -44,7 +81,7 @@ Tried 2026-12-15 on an iPhone and the Android emulator ([#18](https://github.com
 | `src/core/qr.ts` | The QR code for a pairing link, a module of its own. Packed as `@dnzn/wc44/qr` |
 | `src/widgets/` | The custom elements `<wc44-connect>`, `<wc44-account>` and `<wc44-log>`, themed through `--wc44-*` properties and `::part()`, with two themes in `themes/`. Packed as `@dnzn/wc44/widgets` and `@dnzn/wc44/themes/dev.css`, `light.css` |
 | `src/adapters/` | What stands behind each port: WebSocket, WebCrypto, `localStorage`, EIP-6963 discovery, and the in-memory ones the tests run on |
-| `npm/` | The npm package `@dnzn/wc44`: its manifest and README, with `lib/` built into it. Not published |
+| `npm/` | The npm package `@dnzn/wc44`: its manifest and README, with `lib/` built into it. A tag publishes it (`.github/workflows/publish.yml`) |
 | `demo/` | The dev site: `index.html`, the dev wallet, which is the widgets under the `dev` theme with signing and sending as its own page code; a page for each widget; and `docs.html`, the documentation |
 
 ## Development
@@ -76,8 +113,6 @@ make help           # List every command
 | `WC44_PORT`, `WC44_HOST` | Where the dev site listens: `4400` on `127.0.0.1` by default. The tunnel reaches it there, so neither needs changing for a phone. |
 
 **The Reown allowlist** names the tunnel's domain and the production pages' domain, not `localhost`: any developer's browser sends `localhost`, so it would let anyone use the project ID from their own machine. Desktop testing of a phone pairing then goes through the tunnel's address too.
-
-Reaching a wallet by relay needs a browser with Ed25519 and X25519 in WebCrypto: Safari 17, Chrome 137, Firefox 130, or later, on https or `localhost`. Below that, `capabilities()` says so before anything is offered, and a wallet in the browser still works.
 
 ## Documentation
 
