@@ -21,7 +21,7 @@ const wallet = createWallet({
   projectId: '&lt;your Reown project ID&gt;',
   chains: [1],                      // the first is the default; a phone wallet on any other is not followed
   metadata: { name: 'My dapp', url: location.origin },
-  store: createLocalStore('my-dapp'), // survives a reload
+  store: createLocalStore('my-dapp'), // survives a reload; one key for each set of chains
 });
 
 await wallet.resume();              // a session from before, or null

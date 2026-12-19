@@ -52,6 +52,8 @@ const signature = await wallet.request({ method: 'personal_sign', params: [messa
 await wallet.disconnect();
 ```
 
+A store key holds one set of chains. Pages on one origin that ask for different chains each use their own key: a page that finds a session on none of its chains ends it with the wallet.
+
 ### Methods
 
 | METHOD | WHAT |
