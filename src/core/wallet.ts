@@ -45,7 +45,7 @@ type Via = Pick<WalletLink, 'session' | 'wake' | 'asking' | 'request' | 'switch'
 /** A wallet the browser itself carries (an extension, or a wallet app's own browser), wrapped to
     look like a link. */
 function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[], emit: Emitter<WalletEvents>['emit'], live: () => boolean, clock: Clock, forget: () => void) {
-  let s: Session | null = null, wired = 0, heard: string[] | null = null, moved = 0;
+  let s: Session | null = null, wired = 0, heard: string[] | null = null, moved = 0, told = 0;
   /* A locked wallet may never answer, so a question asked with no prompt has fifteen seconds and a
      prompt five minutes. A request is not cut short: its prompt stays open in the wallet, which may
      still sign or send, and an answer thrown away could be a transaction sent twice. */
@@ -74,7 +74,7 @@ function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[],
     if (provider.on) {
       /* An empty list is the wallet withdrawing every account; a list with nothing valid in it is ignored. */
       if (!(wired & 1)) { provider.on('accountsChanged', v => { const a = addresses(v); if (!Array.isArray(v) || (v.length && !a.length)) return; heard = a; if (!s || !live()) return; if (!a.length) { s = null; forget(); emit('disconnect'); } else { s.accounts = a; emit('accounts', [...a]); } }); wired |= 1; }
-      if (!(wired & 2)) { provider.on('chainChanged', c => { moved = num(c); on(c); }); wired |= 2; }
+      if (!(wired & 2)) { provider.on('chainChanged', c => { moved = num(c); told++; on(c); }); wired |= 2; }
     }
     heard = null; moved = 0;
     let accounts = addresses(await (silent ? ask('eth_accounts') : ask('eth_requestAccounts', 300000)));
@@ -103,11 +103,12 @@ function injectedLink({ name, icon, provider }: BrowserWallet, chains: number[],
       : !chains.includes(s.chain) && method !== SWITCH && method !== 'wallet_addEthereumChain' ? Promise.reject(new Error('the wallet is on chain ' + s.chain + ', which this page did not ask for'))
       : chain !== undefined && chain !== s.chain ? Promise.reject(new Error('the wallet is on chain ' + s.chain + ', not ' + chain))
       : call({ method, params })),
-    /* A wallet with no `chainChanged` to send is asked where it ended up. */
+    /* A wallet with no `chainChanged` to send is asked where it ended up; a move it reports while
+       asked is newer than the answer, as in `open` (2026-12-19 F4). */
     async switch(chain: number) {
       if (!s) throw new Error('no wallet connected');
       if (!chains.includes(chain)) throw new Error('this page did not ask for chain ' + chain);
-      await move(chain); on(await ask('eth_chainId'));
+      await move(chain); const n = told, c = await ask('eth_chainId'); if (n === told) on(c);
     },
     /* An extension keeps the site connected until its permission is withdrawn. The page is told
        first and the wallet is not waited on: one that is locked may never answer, and one that
