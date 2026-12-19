@@ -1,12 +1,12 @@
-// The documentation page is complete by check: every element, attribute, event, part and
-// `--wc44-` property in the widgets' source is named on it.
+// The documentation is complete by check: every element, attribute, event, part and `--wc44-`
+// property in the widgets' source is named on the dev site's page and in docs/GUIDE.md.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { CSS } from '../src/widgets/css.ts';
 
 const read = (path: string) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const source = read('src/widgets/index.ts'), page = read('demo/docs.html');
+const source = read('src/widgets/index.ts'), page = read('demo/docs.html'), guide = read('docs/GUIDE.md');
 const all = (text: string, pattern: RegExp) => [...new Set([...text.matchAll(pattern)].map(m => m[1]!))].sort();
 
 /* How the source spells each kind: a tag or an event is a quoted `wc44-` name, an attribute is in
@@ -22,15 +22,17 @@ test('the source names what the check expects to find, so an empty list is not a
   assert.deepEqual(all(CSS, /\[part=([a-z-]+)\]/g).filter(p => !parts.includes(p)), []);
 });
 
-test('the documentation names every element, attribute, event, part and property of the widgets', () => {
-  const missing = [...names, ...attributes, ...parts.map(p => '<code>' + p + '</code>'), ...properties].filter(n => !page.includes(n));
+for (const [doc, text, code] of [['demo/docs.html', page, (p: string) => '<code>' + p + '</code>'], ['docs/GUIDE.md', guide, (p: string) => '`' + p + '`']] as const) {
+  test(`${doc} names every element, attribute, event, part and property of the widgets`, () => {
+    const missing = [...names, ...attributes, ...parts.map(code), ...properties].filter(n => !text.includes(n));
 
-  assert.deepEqual(missing, []);
-});
+    assert.deepEqual(missing, []);
+  });
+}
 
 test('the documentation names every method a page may call on an element', () => {
   const methods = all(source, /^  ([a-z]+)\(\.\.\.parts/gm);
 
   assert.deepEqual(methods, ['write']);
-  assert.ok(page.includes('write('));
+  assert.ok(page.includes('write(') && guide.includes('write('));
 });
