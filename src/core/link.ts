@@ -102,7 +102,9 @@ export interface WalletLink {
 interface Namespaces { eip155?: { accounts?: string[] } }
 interface Pairing { id: number; topic: string; key: string; priv: string; pub: string; expiry: number; sent?: boolean; session?: { topic: string; key: string } }
 interface Record_ { topic: string; key: string; settled: boolean; done?: number[]; last?: { [kind: string]: number }; expiry?: number; namespaces?: Namespaces; peer?: Metadata; chain?: number; accounts?: string[] }
-interface State { rk: Keypair | null; pending: Pairing | null; session: Record_ | null; reqs: { [id: string]: string } }
+interface State { rk: Keypair | null; pending: Pairing | null; session: Record_ | null; reqs: { [id: string]: string }; byes: Bye[] }
+/* A delete the relay has not taken yet, with the key to send it in, until its session would have ended anyway. */
+interface Bye { topic: string; key: string; expiry: number }
 /* A decrypted message. The topic's key authenticates it, which says only that the peer sent it:
    whoever scanned the code is the peer. What is kept from it goes through the checks below. */
 interface Wire { id: number; method?: string; params?: any; result?: any; error?: { code?: number; message?: string } }
@@ -156,7 +158,8 @@ const stored = (text: string | null): State | null => {
     /* An unsettled session is only ever the far end of a pairing still waiting. */
     && (!v.session || v.session.settled || !!v.pending)
     && !Array.isArray(v.reqs) && Object.keys(v.reqs).length <= 50 && Object.entries(v.reqs).every(([id, m]) => /^[1-9]\d{0,15}$/.test(id) && Number.isSafeInteger(+id) && typeof m == 'string')
-    && (!v.rk || (B64.test(v.rk.pub) && B64.test(v.rk.priv))) ? { rk: v.rk || null, pending: v.pending || null, session: v.session && kept(v.session), reqs: v.reqs } : null;
+    && (!v.byes || (Array.isArray(v.byes) && v.byes.length <= 8 && v.byes.every((b: any) => b && keyed(b) && Number.isSafeInteger(b.expiry))))
+    && (!v.rk || (B64.test(v.rk.pub) && B64.test(v.rk.priv))) ? { rk: v.rk || null, pending: v.pending || null, session: v.session && kept(v.session), reqs: v.reqs, byes: v.byes || [] } : null;
 };
 /* What a session shows goes through the checks it passed on the wire again, since the record may
    have been written by something else; the page's chains are checked where they are known. */
@@ -178,7 +181,7 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
      app is in front: the proposal in flight, the session, and the ids of requests still open. */
   /* A store that cannot be read is an empty one, and one that cannot be written loses the record,
      not the page's answers or events: every change is told whatever the store does (`save`). */
-  const st: State = (() => { try { return stored(store.get()); } catch { return null; } })() || { rk: null, pending: null, session: null, reqs: {} };
+  const st: State = (() => { try { return stored(store.get()); } catch { return null; } })() || { rk: null, pending: null, session: null, reqs: {}, byes: [] };
   /* Nor does a stored pairing outlive its five minutes from now. */
   if (st.pending) st.pending.expiry = Math.min(st.pending.expiry, Math.floor(clock.now() / 1000) + 300);
   { const s = st.session; if (s && s.settled && !(o.chains.includes(s.chain!) && s.namespaces!.eip155!.accounts!.some(a => caip(a)![0] === s.chain))) st.session = null;
@@ -205,12 +208,13 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
   /* Said once, in plain words, wherever the relay is about to be used: a pairing, a resumed session. */
   const able = async () => { if (!await crypto.available()) throw new Error('this browser cannot reach a wallet by relay'); };
 
-  function rpc(method: string, params: unknown): Promise<unknown> {
+  function rpc(method: string, params: unknown, keep?: boolean): Promise<unknown> {
     return new Promise((resolve, reject) => {
       /* Within 2^53, so the counter is not lost to rounding and two calls in one millisecond differ. */
       const id = String(clock.now() * 1000 + (rid++ % 1000)), sock = ws!; calls.set(id, { resolve, reject }); sock.send(JSON.stringify({ id, jsonrpc: '2.0', method, params }));
-      /* A relay that takes a call and never answers it is hung up on, so the next call opens afresh. */
-      clock.after(wait, () => { if (calls.delete(id)) { reject(new Error('the relay did not answer')); sock.close(); } });
+      /* A relay that takes a call and never answers it is hung up on, so the next call opens afresh;
+         with `keep`, a call nothing else waits on, the socket stays for those that do. */
+      clock.after(wait, () => { if (calls.delete(id)) { reject(new Error('the relay did not answer')); if (!keep) sock.close(); } });
     });
   }
   /* One loop reopens the socket while there is a session or somebody waits on the wallet, slower
@@ -262,6 +266,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
         held = got && Array.isArray(got.messages) ? got.messages : [];
       }
       emit('status', 'online');
+      /* Owed deletes go out beside whatever opened the relay, never in its way. */
+      farewell().catch(() => {});
     })().finally(() => { opening = null; });
     /* A socket that never opened is tried again too, while somebody needs it. */
     opening.catch(() => again());
@@ -346,7 +352,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
        session, the newest fifty, and one older than all of those is not new either. */
     const done = s.done ||= [];
     /* Answered again, but not acted on again: the wallet may not have had the first answer. */
-    if (done.includes(m.id) || (done.length > 49 && m.id < Math.min(...done))) return reply().catch(() => {});
+    /* A delete is let through: it ends the topic, so acting on it again harms nothing (#117). */
+    if (m.method !== 'wc_sessionDelete' && (done.includes(m.id) || (done.length > 49 && m.id < Math.min(...done)))) return reply().catch(() => {});
     const settling = m.method === 'wc_sessionSettle';
     /* One settle, first. A request the relay hands over before it is held, a few, and taken after it. */
     if (settling && s.settled) return;
@@ -402,7 +409,23 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     } else if (m.method === 'wc_sessionDelete') { const r = reply().catch(() => {}); drop(); await r; idle(); }
   }
   function settle(session: Session | null, err?: Error): void { const a = approval; approval = null; if (a) { if (err) a.reject(err); else a.resolve(session!); } if (session) emit('session', session); else if (err) emit('error', err); }
-  const bye = (s: Record_) => publish(s.topic, { id: payloadId(), jsonrpc: '2.0', method: 'wc_sessionDelete', params: { code: 6000, message: 'User disconnected.' } }, 1112, 86400).catch(() => {});
+  /* A delete is kept, with its key, until the relay takes it, and sent again at each opening: one
+     made offline still reaches the wallet once the relay is back (#113). The newest eight. */
+  function bye(s: Record_): Promise<void> {
+    st.byes.push({ topic: s.topic, key: s.key, expiry: s.expiry || secs() + 300 }); if (st.byes.length > 8) st.byes.shift(); save();
+    return online().then(farewell).catch(() => {});
+  }
+  /* One round at a time, so an opening and the disconnect that caused it send each delete once. A
+     relay that never takes one leaves it owed, and the socket open for everything else (#138). */
+  let bidding: Promise<void> | null = null;
+  function farewell(): Promise<void> {
+    return bidding ||= (async () => {
+      for (const b of [...st.byes]) {
+        if (b.expiry > secs()) await rpc('irn_publish', { topic: b.topic, message: encode(b.key, { id: payloadId(), jsonrpc: '2.0', method: 'wc_sessionDelete', params: { code: 6000, message: 'User disconnected.' } }, random(12)), ttl: 86400, prompt: false, tag: 1112 }, true);
+        st.byes = st.byes.filter(x => x !== b); save();
+      }
+    })().finally(() => { bidding = null; });
+  }
   /* A session ends at its expiry by a timer, so reading it never changes it. A timer left over from before an extension finds the session not yet due. */
   const over = (s: Record_) => s.expiry! <= secs();
   const timed = new WeakMap<Record_, number>();
@@ -442,7 +465,9 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       save();
       /* Its timer, which a phone may have held back, no longer matches: whoever waits is told here. */
       if (lapsed) settle(null, new Error('the pairing expired'));
-      if (st.session || st.pending) await online(); else idle();
+      if (st.session || st.pending) await online();
+      /* A delete still owed opens the relay for itself, once, and does not hold the page up. */
+      else if (st.byes.length) online().then(farewell).catch(() => {}).then(idle); else idle();
       return view();
     },
     async connect() {

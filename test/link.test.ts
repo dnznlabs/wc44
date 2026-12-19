@@ -677,7 +677,7 @@ test('a stored record that is not the shape this client writes is no record', as
   good.link.close();
   const from = (v: unknown) => composeWalletLink(OPTS, { ...good.ports, store: createMemoryStore(typeof v === 'string' ? v : JSON.stringify(v)) });
 
-  const bad = [{ ...rec, reqs: null }, { ...rec, session: { ...rec.session, key: 'zz' } }, { ...rec, session: { ...rec.session, chain: undefined } }, { ...rec, session: { ...rec.session, topic: 'x'.repeat(5000) } }, { ...rec, pending: { topic: 1 } }, { ...rec, session: { ...rec.session, done: 'x' } }, { ...rec, rk: 7 }, { ...rec, session: { ...rec.session, done: Array.from({ length: 51 }, (_, i) => i) } }, { ...rec, reqs: { 1: 7 } }, { ...rec, pending: null, session: { ...rec.session, settled: false } }, [], 'null', '7'];
+  const bad = [{ ...rec, reqs: null }, { ...rec, session: { ...rec.session, key: 'zz' } }, { ...rec, session: { ...rec.session, chain: undefined } }, { ...rec, session: { ...rec.session, topic: 'x'.repeat(5000) } }, { ...rec, pending: { topic: 1 } }, { ...rec, session: { ...rec.session, done: 'x' } }, { ...rec, rk: 7 }, { ...rec, session: { ...rec.session, done: Array.from({ length: 51 }, (_, i) => i) } }, { ...rec, reqs: { 1: 7 } }, { ...rec, pending: null, session: { ...rec.session, settled: false } }, { ...rec, byes: [{ topic: 'x', key: 'y', expiry: 1 }] }, { ...rec, byes: Array.from({ length: 9 }, () => ({ topic: 'a'.repeat(64), key: 'b'.repeat(64), expiry: 1 })) }, { ...rec, byes: [null] }, [], 'null', '7'];
 
   assert.deepEqual(from(text).session()!.accounts, [ADDR]);
   for (const v of bad) { const link = from(v); assert.equal(link.session(), null); assert.equal(link.asking(), 0); assert.equal(link.pairing(), null); }
@@ -1445,6 +1445,58 @@ test('a disconnect forgets the session before the relay has taken the delete', a
   assert.equal(JSON.parse(store.get()!).session, null);
   assert.equal(link.session(), null);
   held.splice(0).forEach(f => f()); await ended;
+});
+
+test('a disconnect made while the relay is unreachable reaches the wallet once it is back, after a reload', async () => {
+  const relay = createMemoryRelay(), store = createMemoryStore();
+  let down = false;
+  const ports = { store, clock: createSystemClock(), ...CRYPTO, transport: (url: string) => { if (down) throw new Error('down'); return relay.transport(url); } };
+  const link = composeWalletLink(OPTS, ports);
+  const { uri, approval } = await link.connect(); const w = wallet(relay, uri, () => null); await approval;
+  down = true; relay.drop(); await quiet();
+
+  await link.disconnect();
+  const owed = JSON.parse(store.get()!).byes;
+  link.close(); down = false;
+  await composeWalletLink(OPTS, ports).resume();
+  await until(() => relay.published.some(p => p.topic === w.topic() && p.tag === 1112));
+
+  assert.equal(owed.length, 1); assert.equal(owed[0].topic, w.topic());
+  await until(() => JSON.parse(store.get()!).byes.length === 0);
+});
+
+test('an owed delete the relay never answers stands in the way of no later connect', async () => {
+  const relay = createMemoryRelay(), store = createMemoryStore();
+  let down = false, owed = '';
+  const transport = (url: string) => {
+    if (down) throw new Error('down');
+    const sock = relay.transport(url), send = sock.send.bind(sock);
+    sock.send = (d: string) => { const f = JSON.parse(d); if (!(f.method === 'irn_publish' && f.params.topic === owed)) send(d); };
+    return sock;
+  };
+  const ports = { store, clock: createSystemClock(), ...CRYPTO, transport };
+  const link = composeWalletLink({ ...OPTS, relayMs: 300 }, ports);
+  const { uri, approval } = await link.connect(); const w = wallet(relay, uri, () => null); await approval;
+  owed = w.topic(); down = true; relay.drop(); await quiet();
+  await link.disconnect(); link.close(); down = false;
+
+  for (let i = 0; i < 3; i++) {
+    const next = composeWalletLink({ ...OPTS, relayMs: 300 }, ports);
+    assert.match((await next.connect()).uri, /^wc:/);
+    await new Promise(r => setTimeout(r, 400));
+    assert.equal(JSON.parse(store.get()!).byes.length, 1);
+    next.close();
+  }
+});
+
+test('a wallet\'s delete with an id older than every kept one is still applied', async () => {
+  const { link, w } = await settled();
+  for (let i = 0; i < 50; i++) w.send({ id: 1000 + i, jsonrpc: '2.0', method: 'wc_sessionPing', params: {} }, 1114);
+  await quiet();
+
+  w.send({ id: 5, jsonrpc: '2.0', method: 'wc_sessionDelete', params: { code: 6000, message: 'bye' } }, 1112);
+
+  await until(() => link.session() === null);
 });
 
 test('a wallet\'s delete is applied before the relay has taken the answer', async () => {

@@ -2,6 +2,12 @@
 
 `@dnzn/wc44` on npm. In `0.x` a breaking change is a minor version; `test/fixtures/api.txt` is the interface each entry is held to.
 
+## Unreleased
+
+- A `disconnect()` made while the relay is unreachable reaches the wallet once it is back, after a reload too, until the session would have ended anyway (#113).
+- A wallet's delete is applied whatever its id; one older than the fifty kept ids was answered and dropped (#117).
+- A proposal the relay refuses no longer leaves the socket open; pickers for one wallet start one pairing between them and all show it; `wc44-error` reaches the page before any log, whatever the rejection; a browser wallet's provider replaced under the same id is used from the next connect or resume (#118).
+
 ## 0.1.1 — 2026-12-18
 
 The same code as 0.1.0; `lib/` is unchanged.
