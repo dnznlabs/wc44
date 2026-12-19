@@ -7,9 +7,6 @@
 - A connect to a browser wallet whose provider was replaced, refused or still waiting, no longer stops the live session hearing the old provider; the new one takes over at the approval (#147).
 - A delete owed while owed deletes are being sent goes in that round, not at the next opening (#147).
 - A browser wallet's `switch()` keeps a move the wallet reports while it is asked where it is, rather than the older answer (#147).
-
-## Unreleased
-
 - A relay message that changes nothing, such as an account on a chain the session is not on, no longer makes an older update or move that the wallet sent first be skipped (#147, #143).
 
 ## 0.1.2 — 2026-12-19
