@@ -143,11 +143,12 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
   /* One for each wallet, kept, because a provider's listeners cannot be taken off again; only the
      one the record names is listened to. */
   /* A provider replaced under the same id, a `window.ethereum` a script swapped, gets a link of its
-     own at the next connect or resume, and the old one is no longer heard (2026-12-18e F26). */
+     own at the next connect or resume, and the old one is no longer heard once that link is the way
+     in: at the approval, so a refused connect leaves the old one heard (2026-12-18e F26, 2026-12-19 F2). */
   const made = new Map<string, [BrowserWallet['provider'], ReturnType<typeof injectedLink>]>();
   const link = (d: BrowserWallet) => {
     const m = made.get(d.id); if (m && m[0] === d.provider) return m[1];
-    const l = injectedLink(d, o.chains, emit, () => rec.via === d.id && made.get(d.id)![1] === l, rest.clock, () => { rec.via = null; save(); });
+    const l = injectedLink(d, o.chains, emit, () => rec.via === d.id && inj === l, rest.clock, () => { rec.via = null; save(); });
     made.set(d.id, [d.provider, l]); return l;
   };
   let inj: ReturnType<typeof injectedLink> | null = null, resuming: Promise<Session | null> | null = null, attempt = 0;
