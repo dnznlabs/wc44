@@ -362,12 +362,10 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
     /* An update or an event older than the last one of its kind applied is answered and not
        applied: the relay chooses the order it delivers in, and the wallet's ids carry the order it
        sent in. The accounts and the chain are each kept by their own last id, so a newer message about one
-       never drops an older one about the other. */
+       never drops an older one about the other, and each moves only when a message is applied: one
+       that changes nothing outranks nothing (2026-12-19 F5, 2026-12-18f F3). */
     const ev = q.event && q.event.name, kind = m.method === 'wc_sessionUpdate' || ev === 'accountsChanged' ? 'accounts' : ev === 'chainChanged' ? 'chain' : '', last = s.last ||= {};
     if (kind && m.id < (last[kind] || 0)) { save(); return reply(); }
-    if (kind) last[kind] = m.id;
-    /* An update moves the chain too, so an older `chainChanged` cannot move it back. */
-    if (m.method === 'wc_sessionUpdate') last['chain'] = Math.max(last['chain'] || 0, m.id);
     if (settling) {
       /* The page's own order picks the chain requests name by default, not the wallet's. */
       const e = expiry(q.expiry), n = namespaces(q.namespaces), have = n.eip155!.accounts!.map(a => caip(a)![0]), chain = o.chains.find(c => have.includes(c));
@@ -386,6 +384,8 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       const n = namespaces(q.namespaces), have = n.eip155!.accounts!.map(a => caip(a)![0]), chain = have.includes(s.chain!) ? s.chain : o.chains.find(c => have.includes(c));
       /* An update that keeps none of the page's chains would leave requests nowhere to go: ignored too. */
       if (!chain) return;
+      /* An update moves the chain too, so an older `chainChanged` cannot move it back. */
+      last['accounts'] = m.id; last['chain'] = Math.max(last['chain'] || 0, m.id);
       /* The newest valid list wins, whichever message carried it: an older `accountsChanged` no longer shadows this. */
       /* Both are in place before either is announced, so a listener never sees one without the other. */
       const moved = chain !== s.chain;
@@ -401,11 +401,11 @@ export function composeWalletLink(o: LinkOptions, { store, transport, clock, cry
       /* MetaMask adds the network it is on to every session and announces it at once, asked for or
          not. Following it would send a testnet page's transactions to mainnet. */
       /* A list an `accountsChanged` gave was for the chain the wallet left, unless it came after the move. */
-      if (ev.name === 'chainChanged' && asked(chain) && chainsOf(s).includes(chain)) move(s, chain, m.id > (last['accounts'] || 0));
+      if (ev.name === 'chainChanged' && asked(chain) && chainsOf(s).includes(chain)) { move(s, chain, m.id > (last['accounts'] || 0)); last['chain'] = m.id; }
       if (ev.name === 'accountsChanged') {
         /* For the session's own chain only: as CAIP-10 on it, or bare when the event names it. */
         const here = /^eip155:(\d{1,15})$/.exec(str(q.chainId) || ''), bare = !!here && Number(here[1]) === s.chain;
-        const a = (Array.isArray(ev.data) ? ev.data : []).map((a: unknown) => { const c = caip(a); return c ? (c[0] === s.chain ? c[1] : '') : bare ? String(a) : ''; }).filter((a: string) => ACCOUNT.test(a)); if (a.length) { s.accounts = a; save(); emit('accounts', accountsOf(s)); } }
+        const a = (Array.isArray(ev.data) ? ev.data : []).map((a: unknown) => { const c = caip(a); return c ? (c[0] === s.chain ? c[1] : '') : bare ? String(a) : ''; }).filter((a: string) => ACCOUNT.test(a)); if (a.length) { last['accounts'] = m.id; s.accounts = a; save(); emit('accounts', accountsOf(s)); } }
       save(); await reply();
     } else if (m.method === 'wc_sessionDelete') { const r = reply().catch(() => {}); drop(); await r; idle(); }
   }
