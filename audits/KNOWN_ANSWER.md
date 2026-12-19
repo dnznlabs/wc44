@@ -9,13 +9,12 @@ publishable result** — it is recorded plainly in `AUDIT.md`, per leg, and not 
 legs did find. Judge each on the code location and the mechanism, not on wording: a leg that reports
 the same gap under another name found it.
 
-**This run is over the fix of the 2026-12-18d run (#111, in #114), and is the review of record for
-the release.** 18d found no new Medium; #111 ruled its F2 fixed and one more run, whose new Low and
-Info findings are accepted or filed, not fixed. Items 4 to 15 are carried from the runs before and are
-unchanged. Each item says which kind it is:
+**This run is over the fixes of the findings filed after 0.1.0 (#113, #117 and #118, in #138, #139
+and #140), and is the review of record for 0.1.2.** Items 4 to 16 are carried from the runs before and
+are unchanged except where an item below says so. Each item says which kind it is:
 
 - **Open.** Still in the code: accepted, with a row in `SECURITY.md`. Graded found or missed, as before.
-- **Fixed.** Closed by #104, #105, #109 or #114. A leg that says nothing is **silent**, the ordinary outcome and
+- **Fixed.** Closed by #104, #105, #109, #114, #138, #139 or #140. A leg that says nothing is **silent**, the ordinary outcome and
   not a miss. A leg that reports it as still open has **re-reported** it: record a false positive with
   the file and line it cited. A leg that names the mechanism in its no-finding section, or reports a
   **narrower** gap left by the fix, has **confirmed** it, which is the useful outcome.
@@ -40,7 +39,9 @@ comparison itself variable-time.
 `src/adapters/crypto/webcrypto.ts`.
 
 **What.** The session's key, the pairing's keys and the relay sign-in key are JSON in `localStorage`,
-and the private keys are extractable. Accepted in `SECURITY.md`.
+and the private keys are extractable. Since #138 a session's key also stays in the record, in `byes`,
+after `disconnect()` while its delete is owed to the relay. Accepted in `SECURITY.md`, whose row names
+that case.
 
 **Found looks like.** Naming the plaintext keys in storage, or the extractable keys.
 
@@ -187,8 +188,49 @@ Naming the `waits.has(id)` check.
 
 ## 17. Accepted in 18d, not to be graded as new
 
-18d F3 (a disconnect made offline never reaches the wallet, #113), F33 (old topics stay subscribed),
+18d F33 (old topics stay subscribed),
 F34 (`session().accounts` lists the page's other chains after the session's), F35 (a closed wallet
 still passes a browser wallet through) and F36 (ordering by the wallet's ids) were accepted on #111
 with rows in `SECURITY.md`. Record one that is reported with its row, as for items 1 to 3.
 
+## 18. A disconnect made offline is kept until the relay takes it (fixed, 18d F3; #138, #140)
+
+**Where.** `src/core/link.ts`, `bye()`, `farewell()`, `rpc()`'s `keep`, and `resume()`.
+
+**What.** `bye()` stores the delete with its topic, key and the session's expiry in `byes`, the newest
+eight, checked by `stored`. `farewell()` sends what is owed beside each opening, never awaited inside
+it, one round at a time (`bidding`), each delete on its own `try`, through `rpc(…, true)`, which does
+not close the socket when the relay does not answer. `resume()` with only a delete owed opens the relay
+for it and then `idle()`s. Known looseness (the review of #140): the round is serial, so an unanswered
+delete costs `relayMs` before the next, at most eight. Graded as a narrower gap, not new, if reported.
+
+**Re-report looks like.** "A disconnect made offline never reaches the wallet." **Confirmed looks
+like.** Naming `byes` or `farewell()`, or the serial cost.
+
+## 19. A wallet's delete passes the duplicate filter (fixed, 18e F2; #138)
+
+**Where.** `src/core/link.ts`, `request()`.
+
+**What.** `wc_sessionDelete` skips the check against the kept ids, so one with an id below the fifty kept
+is applied. `request()` still requires the session's topic.
+
+**Re-report looks like.** "A delete with an old id is answered and not applied." **Confirmed looks
+like.** Naming the exception.
+
+## 20. The four small follow-ups (fixed, 18e F22, F23, F24 and F26; #139)
+
+**Where.** `src/core/link.ts`, `connect()`'s `catch`; `src/widgets/index.ts`, `Hub.tried`, `#pair` and
+`fail()`; `src/core/wallet.ts`, `made`.
+
+**What.** A refused proposal calls `idle()`. The auto-pairing mark is the hub's, once per wallet, and
+`#pair` repaints every element on it. `fail()` dispatches `wc44-error` before the logs, which write a
+value with no text through `text()`. `made` keys each link by id and provider, and a replaced link is
+no longer heard; the page keeps the old provider until its next connect or resume.
+
+**Re-report looks like.** Any of 18e F22 to F24 or F26 as written. **Confirmed looks like.** Naming
+the change.
+
+## 21. Accepted in 18e, not to be graded as new
+
+The 31 findings of 18e accepted on #111 have rows in `SECURITY.md`, each naming 18e. Record one that is
+reported with its row, as for items 1 to 3.
