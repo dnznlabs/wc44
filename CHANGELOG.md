@@ -5,6 +5,7 @@
 ## Unreleased
 
 - A connect to a browser wallet whose provider was replaced, refused or still waiting, no longer stops the live session hearing the old provider; the new one takes over at the approval (#147).
+- A delete owed while owed deletes are being sent goes in that round, not at the next opening (#147).
 
 ## 0.1.2 — 2026-12-19
 
