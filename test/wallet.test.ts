@@ -47,6 +47,23 @@ test('connect with a wallet\'s id asks that wallet and never opens the relay', a
   assert.deepEqual(relay.urls, []);
 });
 
+test('a provider replaced under the same id is asked at the next connect, and the old one is no longer heard', async () => {
+  const old = provider(), next = provider([OTHER]);
+  let found = ext(old.p, 'injected');
+  const wallet = composeWallet(OPTS, { ...setup().ports, wallets: { list: () => [found], watch() {} } });
+  await (await wallet.connect('injected')).approval;
+  const heard: string[][] = []; wallet.on('accounts', a => heard.push(a));
+
+  found = ext(next.p, 'injected');
+  const session = await (await wallet.connect('injected')).approval;
+  old.fire('accountsChanged', [ADDR]);
+
+  assert.deepEqual(session.accounts, [OTHER]);
+  assert.ok(next.calls.includes('eth_requestAccounts'));
+  assert.deepEqual(heard, []);
+  assert.deepEqual(wallet.session()!.accounts, [OTHER]);
+});
+
 test('a browser wallet\'s icon that is not an image in the link, https included, is listed and kept as none', async () => {
   const { p } = provider();
   const { wallet } = setup([ext(p, 'a.bad', 'javascript:alert(1)'), ext(p, 'b.html', 'data:text/html,<script>alert(1)</script>'), ext(p, 'c.http', 'http://wallet.example/i.png'), ext(p, 'd.good', 'https://wallet.example/i.png')]);

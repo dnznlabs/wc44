@@ -142,8 +142,14 @@ export function composeWallet(o: LinkOptions, { store, wallets, ...rest }: Walle
 
   /* One for each wallet, kept, because a provider's listeners cannot be taken off again; only the
      one the record names is listened to. */
-  const made = new Map<string, ReturnType<typeof injectedLink>>();
-  const link = (d: BrowserWallet) => made.get(d.id) || (made.set(d.id, injectedLink(d, o.chains, emit, () => rec.via === d.id, rest.clock, () => { rec.via = null; save(); })), made.get(d.id)!);
+  /* A provider replaced under the same id, a `window.ethereum` a script swapped, gets a link of its
+     own at the next connect or resume, and the old one is no longer heard (2026-12-18e F26). */
+  const made = new Map<string, [BrowserWallet['provider'], ReturnType<typeof injectedLink>]>();
+  const link = (d: BrowserWallet) => {
+    const m = made.get(d.id); if (m && m[0] === d.provider) return m[1];
+    const l = injectedLink(d, o.chains, emit, () => rec.via === d.id && made.get(d.id)![1] === l, rest.clock, () => { rec.via = null; save(); });
+    made.set(d.id, [d.provider, l]); return l;
+  };
   let inj: ReturnType<typeof injectedLink> | null = null, resuming: Promise<Session | null> | null = null, attempt = 0;
   /* An id is also what the record names, so neither the relay's mark nor no id at all is a wallet's. */
   const known = () => wallets.list().filter(x => x.id && x.id !== 'relay');
